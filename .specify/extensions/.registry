@@ -1,0 +1,64 @@
+{
+  "schema_version": "1.0",
+  "extensions": {
+    "assess": {
+      "version": "1.0.1",
+      "source": "local",
+      "manifest_hash": "sha256:a1c87d9ce8088e7865f1d352137777a693b0595ccc310957c7c051a604ca1db2",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {},
+      "registered_skills": [
+        "speckit-assess-intake",
+        "speckit-assess-research",
+        "speckit-assess-define",
+        "speckit-assess-shape",
+        "speckit-assess-decide"
+      ],
+      "installed_at": "2026-10-22T14:06:06.056031+00:00"
+    },
+    "agent-context": {
+      "version": "1.0.2",
+      "source": "local",
+      "manifest_hash": "sha256:270100175bb742c37b8d549f2233c5b79114869dac754883dbecac2a4813beef",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {},
+      "registered_skills": [
+        "speckit-agent-context-update"
+      ],
+      "installed_at": "2026-10-22T14:15:59.970138+00:00"
+    },
+    "tinyspec": {
+      "version": "1.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:eea5166eeb9d4a5cceb6fd104bda2a8f63fa1c9442d630bd996456384420f03a",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {},
+      "registered_skills": [
+        "speckit-tinyspec-tinyspec",
+        "speckit-tinyspec-implement",
+        "speckit-tinyspec-classify"
+      ],
+      "installed_at": "2026-10-22T14:16:00.819752+00:00"
+    },
+    "xmasdev-sdd": {
+      "version": "1.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:984d7bebc1767ed3713f0ca717653a769217b3d42ac861abffb8e45016c1fb24",
+      "enabled": true,
+      "priority": 5,
+      "registered_commands": {},
+      "registered_skills": [
+        "speckit-xmasdev-sdd-load-domain-context",
+        "speckit-xmasdev-sdd-domain-guard",
+        "speckit-xmasdev-sdd-plan-readiness",
+        "speckit-xmasdev-sdd-plan-guard",
+        "speckit-xmasdev-sdd-structure-guard",
+        "speckit-xmasdev-sdd-task-guard"
+      ],
+      "installed_at": "2026-10-22T14:20:01.454672+00:00"
+    }
+  }
+}

@@ -1,0 +1,1 @@
+../../../.specify/extensions/tinyspec/.specify-dev/extension-skills/speckit-tinyspec-implement/SKILL.md

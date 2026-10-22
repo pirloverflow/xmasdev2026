@@ -1,0 +1,1 @@
+../../../.specify/extensions/xmasdev-sdd/.specify-dev/extension-skills/speckit-xmasdev-sdd-plan-guard/SKILL.md

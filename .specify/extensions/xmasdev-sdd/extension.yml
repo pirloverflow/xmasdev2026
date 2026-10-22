@@ -1,0 +1,38 @@
+schema_version: "1.0"
+
+extension:
+  id: xmasdev-sdd
+  name: "XmasDev SDD Guards"
+  version: "1.0.0"
+  description: "Domain-context and drift guards for the Christmas wish operations assessment and SDD workflow"
+  author: "xmasdev-2026"
+
+requires:
+  speckit_version: ">=0.8.5"
+
+provides:
+  commands:
+    - name: speckit.xmasdev-sdd.load-domain-context
+      file: commands/speckit.xmasdev-sdd.load-domain-context.md
+      description: "Load verified Christmas wish operations context before specification"
+    - name: speckit.xmasdev-sdd.domain-guard
+      file: commands/speckit.xmasdev-sdd.domain-guard.md
+      description: "Validate a specification against stakeholder needs, known facts, assumptions, and unknowns"
+    - name: speckit.xmasdev-sdd.plan-readiness
+      file: commands/speckit.xmasdev-sdd.plan-readiness.md
+      description: "Check whether a Christmas wish operations specification is ready for planning"
+    - name: speckit.xmasdev-sdd.plan-guard
+      file: commands/speckit.xmasdev-sdd.plan-guard.md
+      description: "Detect business-rule and stakeholder drift in a generated plan"
+    - name: speckit.xmasdev-sdd.structure-guard
+      file: commands/speckit.xmasdev-sdd.structure-guard.md
+      description: "Validate that proposed structure follows approved boundaries without assuming distribution"
+    - name: speckit.xmasdev-sdd.task-guard
+      file: commands/speckit.xmasdev-sdd.task-guard.md
+      description: "Validate task traceability and prevent unresolved policy from becoming implementation work"
+
+tags:
+  - "domain"
+  - "sdd"
+  - "guard"
+  - "christmas-operations"
