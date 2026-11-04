@@ -3,8 +3,8 @@ schema_version: "1.0"
 extension:
   id: xmasdev-sdd
   name: "XmasDev SDD Guards"
-  version: "1.0.0"
-  description: "Domain-context and drift guards for the Christmas wish operations assessment and SDD workflow"
+  version: "1.1.0"
+  description: "Domain, architecture, persistence, and drift guards for the XmasDev2026 SDD workflow"
   author: "xmasdev-2026"
 
 requires:
@@ -14,22 +14,22 @@ provides:
   commands:
     - name: speckit.xmasdev-sdd.load-domain-context
       file: commands/speckit.xmasdev-sdd.load-domain-context.md
-      description: "Load verified Christmas wish operations context before specification"
+      description: "Load verified domain context and approved educational constraints before specification"
     - name: speckit.xmasdev-sdd.domain-guard
       file: commands/speckit.xmasdev-sdd.domain-guard.md
-      description: "Validate a specification against stakeholder needs, known facts, assumptions, and unknowns"
+      description: "Validate a specification against domain facts and approved architecture boundaries"
     - name: speckit.xmasdev-sdd.plan-readiness
       file: commands/speckit.xmasdev-sdd.plan-readiness.md
-      description: "Check whether a Christmas wish operations specification is ready for planning"
+      description: "Check whether a specification is ready for architecture-constrained planning"
     - name: speckit.xmasdev-sdd.plan-guard
       file: commands/speckit.xmasdev-sdd.plan-guard.md
-      description: "Detect business-rule and stakeholder drift in a generated plan"
+      description: "Detect domain, architecture, and persistence drift in a generated plan"
     - name: speckit.xmasdev-sdd.structure-guard
       file: commands/speckit.xmasdev-sdd.structure-guard.md
-      description: "Validate that proposed structure follows approved boundaries without assuming distribution"
+      description: "Validate distributed service boundaries against approved XmasDev2026 architecture memory"
     - name: speckit.xmasdev-sdd.task-guard
       file: commands/speckit.xmasdev-sdd.task-guard.md
-      description: "Validate task traceability and prevent unresolved policy from becoming implementation work"
+      description: "Validate task traceability and enforce approved architecture and persistence rules"
 
 tags:
   - "domain"
