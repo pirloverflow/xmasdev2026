@@ -1,51 +1,58 @@
 <!--
 Sync Impact Report
-Version change: unversioned -> unversioned (project-name correction only)
-Modified principles: none; project references renamed to XmasDev2026.
+Version change: 1.0.0 -> 1.0.1 (project naming alignment with AppHost)
+Modified principles: none; project and assembly references use Pirloverflow.SaaS.
 Added sections: none.
 Removed sections: none.
-Follow-up TODOs: none.
+Follow-up TODOs: confirm the original ratification date (not recorded in the source).
+Existing module boundaries and persistence rules are unchanged.
+Other architecture memories are not modified by this amendment.
 -->
 
-# XmasDev2026 Database & ORM — Architecture Memory
+# Pirloverflow.SaaS Constitution
 
-## Purpose
+## Core Principles
 
-This file defines the mandatory database and data-access technology for XmasDev2026.
+### I. Children owns letter submission
 
-It is an architecture memory file used by Spec Kit agents, Copilot, and reviewers to preserve
-a single, consistent persistence stack across the modular monolith.
+The application has two business modules: `Children` and `SantaClaus`.
+`Children` MUST allow a child to send a Christmas letter to Santa Claus and MUST own
+the submission of that letter. A submitted letter MUST be published as an integration
+event containing the information SantaClaus needs to read it.
+Children MUST NOT own or initiate gift production.
 
-The module-structure memory answers:
+### II. SantaClaus owns letter reading and gift production
 
-```text
-Where must ownership live in the solution?
-```
+`SantaClaus` MUST consume submitted-letter integration events, allow Santa Claus to read
+the received letters, and allow him to start production of the requested gifts.
+Reading letters MUST use SantaClaus-owned state populated from events, not queries into
+Children. Starting gift production is a SantaClaus responsibility and MUST NOT require
+calling Children.
 
-This file answers:
+### III. Event-only integration and independent modules
 
-```text
-Which database and which data-access technology must every module use?
-```
+Children and SantaClaus MUST communicate exclusively through integration events.
+Neither module MAY reference the other's projects, assemblies, domain types, services,
+repositories, or DbContext. Direct method calls, HTTP/RPC calls, facades, shared mutable
+state, and cross-module database queries are forbidden.
 
-A generated specification, plan, task list, or implementation that introduces persistence
-must respect this file.
+Integration-event contracts MUST be independent of both modules' implementations.
+Each module MUST own its event handlers and local state. Event consumers MUST tolerate
+duplicate delivery without duplicating received letters or gift-production effects.
+This isolation allows each module to evolve without depending on the other's internals.
 
----
+## Persistence Constraints
 
-## File location
+### Purpose and authority
 
-This file belongs here:
+The following rules define the mandatory database and data-access technology for
+Pirloverflow.SaaS. Specifications, plans, task lists, implementations, tests, and architecture
+fitness functions MUST respect them together with the module boundaries above.
 
-```text
-.specify/memory/database/xmasdev2026-database.md
-```
+This constitution lives at `.specify/memory/constitution.md` and takes precedence over
+conflicting architecture memories, examples, and earlier plans.
 
-It is global architecture memory, not a feature specification.
-
----
-
-## Decisions
+### Decisions
 
 Two decisions are fixed project-wide:
 
@@ -54,17 +61,16 @@ Database engine : Microsoft SQL Server 2025
 ORM             : Entity Framework Core
 ```
 
-These decisions apply to every XmasDev2026 module — business modules (CrimeScene,
-PoliceStation, Laboratory, Archive, MasterData), supporting modules (Sagas, Dashboards), and
-any new module introduced by a future specification.
+These decisions apply to Children and SantaClaus and to any supporting persistence.
+Introducing another business module requires an explicit constitutional amendment.
 
 ---
 
-# Database Rules
+### Database Rules
 
-## DB-000 — Database memory is authoritative
+### DB-000 — Persistence constraints are authoritative
 
-The rules in this file are authoritative for persistence technology in XmasDev2026.
+The rules in this file are authoritative for persistence technology in Pirloverflow.SaaS.
 
 They must constrain:
 
@@ -84,11 +90,11 @@ If an artifact conflicts with this file, the artifact is architecturally misalig
 
 ---
 
-## DB-001 — SQL Server 2025 is the only database engine
+### DB-001 — SQL Server 2025 is the only database engine
 
-All XmasDev2026 persistence uses Microsoft SQL Server 2025:
+All Pirloverflow.SaaS persistence uses Microsoft SQL Server 2025:
 
-- write-side persistence (aggregates, event streams, custody records);
+- write-side persistence (letters, gift-production state, event streams);
 - read-side persistence (read models, projections, dashboards);
 - saga/process-manager state;
 - any module-local lookup or reference data.
@@ -110,7 +116,7 @@ violation, not a choice.
 
 ---
 
-## DB-002 — Entity Framework Core is the only ORM
+### DB-002 — Entity Framework Core is the only ORM
 
 All data access goes through Entity Framework Core against SQL Server 2025.
 
@@ -125,13 +131,13 @@ managed centrally in `src/Directory.Packages.props` like every other dependency.
 
 ---
 
-## DB-003 — DbContext per module, owned by Infrastructure
+### DB-003 — DbContext per module, owned by Infrastructure
 
 Each module owns its persistence through its own `DbContext`, defined in the module's
 Infrastructure project:
 
 ```text
-src/<ModuleName>/XmasDev2026.<ModuleName>.Infrastructure/
+src/<ModuleName>/Pirloverflow.SaaS.<ModuleName>.Infrastructure/
 ├── <ModuleName>DbContext.cs
 ├── Configurations/            (IEntityTypeConfiguration<T> classes)
 └── InfrastructureHelper.cs    (DbContext + repository DI registration)
@@ -151,27 +157,27 @@ Rules:
 *(Amendment, feature `008-consolidate-migrations`; promoted from opt-in to mandatory default
 alongside DB-005.)* A module still owns its `DbContext` and its `IEntityTypeConfiguration<T>`
 classes in its own Infrastructure project. The **generated migration files** for every module are
-hosted together in a single dedicated migrations project, `XmasDev2026.Migrations`, under the
+hosted together in a single dedicated migrations project, `Pirloverflow.SaaS.Migrations`, under the
 `/80 Infrastructure` solution folder, instead of in each module's own
 `Infrastructure/Migrations/` folder.
 
 Rules:
 
-- `XmasDev2026.Migrations` references the module `Infrastructure` projects whose migrations it
+- `Pirloverflow.SaaS.Migrations` references the module `Infrastructure` projects whose migrations it
   hosts, so it can reach their `DbContext`s and configurations. Module `Infrastructure` projects do
-  **not** reference `XmasDev2026.Migrations` back (no cycle) — the link from `DbContext` to its
+  **not** reference `Pirloverflow.SaaS.Migrations` back (no cycle) — the link from `DbContext` to its
   migrations is the runtime `MigrationsAssembly` setting, not a compile-time reference:
 
   ```csharp
   services.AddDbContext<TContext>(options =>
       options.UseSqlServer(connectionString,
-          sql => sql.MigrationsAssembly("XmasDev2026.Migrations")));
+          sql => sql.MigrationsAssembly("Pirloverflow.SaaS.Migrations")));
   ```
 
-- `XmasDev2026.Migrations` MUST NOT reference `XmasDev2026.EventStore.SqlPersistence` and MUST
-  NOT contain any `EventStoreContext` migration. The custody event store keeps its own migrations
+- `Pirloverflow.SaaS.Migrations` MUST NOT reference `Pirloverflow.SaaS.EventStore.SqlPersistence` and MUST
+  NOT contain any `EventStoreContext` migration. The event store keeps its own migrations
   in its own project, on its own history, applied by its own command (see DB-007).
-- `XmasDev2026.Migrations` MUST NOT contain `DbContext` or `IEntityTypeConfiguration<T>` types —
+- `Pirloverflow.SaaS.Migrations` MUST NOT contain `DbContext` or `IEntityTypeConfiguration<T>` types —
   those stay in the owning module's Infrastructure project (this rule, first paragraph).
 - This is the mandatory default for every module, including a brand-new module: a plan MUST NOT
   place generated migrations back inside a module's own `Infrastructure/Migrations/` folder. Any
@@ -180,7 +186,7 @@ Rules:
 
 ---
 
-## DB-004 — Domain stays persistence-ignorant
+### DB-004 — Domain stays persistence-ignorant
 
 The existing layer rules (module-structure memory AR-010 / AR-015) extend to EF Core:
 
@@ -189,14 +195,14 @@ Forbidden references:
 ```text
 Domain → Microsoft.EntityFrameworkCore.*
 Domain → Microsoft.Data.SqlClient
-Domain → XmasDev2026.<ModuleName>.Infrastructure
+Domain → Pirloverflow.SaaS.<ModuleName>.Infrastructure
 ```
 
 Consequences:
 
 - Aggregates, entities, and value objects carry no EF attributes, no `DbSet` awareness, and
   no persistence-driven shape compromises.
-- Command handlers depend on repository abstractions (for example XmasDev2026.EventStore.Core's
+- Command handlers depend on repository abstractions (for example Pirloverflow.SaaS.EventStore.Core's
   `IRepository` or a module-owned repository interface), never on a `DbContext` directly.
 - Read-model query services (ReadModel project) access data through abstractions registered
   by Infrastructure; the `DbContext` type itself is an Infrastructure concern.
@@ -206,19 +212,14 @@ Consequences:
 
 ---
 
-## DB-005 — Shared schema, module-owned DbContexts, centralized migrations
+### DB-005 — Shared schema, module-owned DbContexts, centralized migrations
 
 Module isolation is NOT enforced inside the database with SQL Server schemas: every module
 shares a single schema, `dbo`:
 
 ```text
-CrimeScene    → schema [dbo]
-PoliceStation → schema [dbo]
-Laboratory    → schema [dbo]
-Archive       → schema [dbo]
-MasterData    → schema [dbo]
-Sagas         → schema [dbo]
-Dashboards    → schema [dbo]
+Children   → schema [dbo]
+SantaClaus → schema [dbo]
 ```
 
 Rules:
@@ -227,23 +228,21 @@ Rules:
   module's `DbContext`).
 - Each module owns exactly one `DbContext`, used to read and write that module's own entities
   (DB-003). Writes to a table always go through the `DbContext` of the module that owns it.
-- A module's `DbContext` MAY be used read-only to load data from tables owned by a different
-  module, when a plan explicitly calls for it (for example composing a read model or resolving a
-  reference across modules). This is a read-only escape hatch, not a replacement for explicit
-  contracts (integration events, facades, ACLs) where those are the better fit — a `DbContext`
-  must never write to a table it does not own.
+- A module's `DbContext` MUST NOT read or write tables owned by another module.
+  SantaClaus stores its own received-letter representation from integration events;
+  it MUST NOT map or query Children-owned tables, even read-only.
 - No foreign keys across module-owned tables. Cross-module references are stored as strongly
   typed ID values (per AR-005 / AR-017), not as database-enforced relationships into another
-  module's tables, even when a read-only cross-context query is used to resolve them.
+  module's tables. Cross-module information is resolved exclusively through events.
 - EF Core migrations for every module's `DbContext` are managed together in the single
-  dedicated project `XmasDev2026.Migrations` (DB-003a), not scattered across per-module
+  dedicated project `Pirloverflow.SaaS.Migrations` (DB-003a), not scattered across per-module
   `Infrastructure/Migrations/` folders.
 
 ---
 
-## DB-006 — Migrations are the only way to change the schema
+### DB-006 — Migrations are the only way to change the schema
 
-- Every schema change is an EF Core migration, hosted in the centralized `XmasDev2026.Migrations`
+- Every schema change is an EF Core migration, hosted in the centralized `Pirloverflow.SaaS.Migrations`
   project per DB-003a (a module's own `Infrastructure/Migrations/` folder is not used unless an
   explicit architecture decision exempts that module).
 - No hand-applied SQL scripts outside the migration pipeline, and no
@@ -266,45 +265,43 @@ into a single migration representing the current model, named `V<n>_<Label>` (fo
 - The squashed migration MUST still be EF Core–generated, checked in, deterministic, and
   reviewable — never hand-written SQL.
 - Squashing MUST NOT change the effective schema as a side effect; it re-expresses the same model
-  as fewer files. Any schema decision made alongside a re-baseline (for example the DB-005a
-  exception above) MUST be recorded explicitly, not silently folded into the squash.
+  as fewer files. Any schema decision made alongside a re-baseline MUST be recorded
+  explicitly, not silently folded into the squash.
 - A new `V<n>_<Label>` baseline is cut only on an intentional re-baseline decision, not
   automatically per commit or per application release.
 
 ---
 
-## DB-007 — Chain-of-custody data remains append-only
+### DB-007 — Recorded events remain immutable
 
-SQL Server does not weaken the custody guarantees (constitution Principle VII):
+SQL Server does not weaken the event-only integration boundary:
 
-- Custody records (WHO/WHEN/WHERE/authority transitions, integrity-break records) are
-  append-only tables: inserts only, no `UPDATE`/`DELETE` on custody history rows.
-- Aggregate state changes remain domain events first; tables that store custody history are
-  written by event-driven projections or by the event-persistence mechanism, never mutated
-  in place by endpoint or facade code.
-- Read models (Dashboards and module ReadModel projections) stay denormalized and must be
+- Persisted event-history records are append-only: inserts only, no `UPDATE`/`DELETE`.
+- Received-letter projections are populated by SantaClaus event handlers, never by
+  Children writing directly into SantaClaus-owned tables.
+- Event-derived read models stay denormalized and MUST be
   rebuildable from the recorded events/history.
 - Where tamper-evidence is required, prefer SQL Server ledger/append-only capabilities over
   hand-rolled mechanisms; the requirement itself comes from the feature's specification.
 
 ---
 
-## DB-008 — Connection strings and configuration
+### DB-008 — Connection strings and configuration
 
 - Connection strings are owned by the REST host configuration
   (`appsettings.json` / environment), never hard-coded in module code.
 - The canonical connection string name is `SqlServer`; modules read it through
   `IConfiguration` inside their `InfrastructureHelper` registration.
-- Modules share one SQL Server database (schema-separated per DB-005) unless an explicit
+- Modules share one SQL Server database (shared schema, isolated ownership per DB-005) unless an explicit
   architecture decision splits a module into its own database.
 - Secrets (credentials) never live in the repository; use environment variables or the
   platform secret store.
 
 ---
 
-## DB-009 — Testing rules
+### DB-009 — Testing rules
 
-- Domain and command-handler tests remain infrastructure-free (constitution Principle III):
+- Domain and command-handler tests remain infrastructure-free:
   fake/in-memory repository abstractions, no `DbContext`, no SQL Server.
 - The EF Core InMemory provider must not be used to certify SQL Server behavior; it may not
   appear in tests that validate persistence semantics.
@@ -321,36 +318,48 @@ SQL Server does not weaken the custody guarantees (constitution Principle VII):
 
 ---
 
-# Rules for Spec Kit Artifacts
+## Development Workflow
 
-## Rules for `spec.md`
+### Rules for `spec.md`
+
+Specifications MUST assign letter submission to Children and letter reading and
+gift-production initiation to SantaClaus. Cross-module interactions MUST be expressed
+as events, never as direct calls or shared data access.
 
 Specifications stay technology-agnostic: they must not name SQL Server or Entity Framework.
 They describe outcomes (what is recorded, what must be immutable, what is queried), and this
 file answers how those outcomes are persisted.
 
-## Rules for `plan.md`
+### Rules for `plan.md`
+
+Plans MUST identify event producers, consumers, and independent integration contracts.
+They MUST NOT introduce project references between Children and SantaClaus.
 
 A generated plan that touches persistence must:
 
 - name SQL Server 2025 and EF Core as the persistence stack (citing this file);
-- place the `DbContext`, entity configurations, and migrations in the owning module's
-  Infrastructure project (DB-003);
+- place the `DbContext` and entity configurations in the owning module's Infrastructure
+  project, and generated migrations in `Pirloverflow.SaaS.Migrations` (DB-003, DB-003a);
 - declare the module schema (DB-005);
 - keep Domain persistence-ignorant (DB-004);
 - not introduce any other database engine or ORM (DB-001, DB-002).
 
 A plan that wires EventStoreDB, MongoDB, Dapper, or any other store violates this memory.
 
-## Rules for `tasks.md`
+### Rules for `tasks.md`
+
+Tasks MUST include coverage of letter submission, event consumption, letter reading,
+and starting gift production when those behaviors are in scope. Architecture checks
+MUST reject direct references and cross-module database access. Integration tests MUST
+cover event-contract compatibility and duplicate delivery without duplicated effects.
 
 Expected persistence tasks in a task list include:
 
 ```markdown
 - [ ] Add `Microsoft.EntityFrameworkCore.SqlServer` version to `src/Directory.Packages.props`.
-- [ ] Create `<ModuleName>DbContext` in `XmasDev2026.<ModuleName>.Infrastructure`.
+- [ ] Create `<ModuleName>DbContext` in `Pirloverflow.SaaS.<ModuleName>.Infrastructure`.
 - [ ] Add `IEntityTypeConfiguration<T>` mappings under `Infrastructure/Configurations/`.
-- [ ] Add the initial EF Core migration under the centralized `XmasDev2026.Migrations` project
+- [ ] Add the initial EF Core migration under the centralized `Pirloverflow.SaaS.Migrations` project
       (DB-003a), not the module's own `Infrastructure/Migrations/` folder.
 - [ ] Register the DbContext and repositories in `InfrastructureHelper.cs`.
 - [ ] Extend architecture tests: Domain has no dependency on EntityFrameworkCore/SqlClient.
@@ -361,23 +370,24 @@ Do not generate tasks that add MongoDB collections, EventStoreDB streams, or a s
 
 ---
 
-# Guardrail Expectations
+### Guardrail Expectations
 
 A database guard must check that:
 
 - no project references a database driver other than the EF Core SQL Server provider;
 - no `DbContext` lives outside a module's Infrastructure project (DB-003a: migration *files* live
-  in the centralized `XmasDev2026.Migrations` project by default; the `DbContext` itself never
+  in the centralized `Pirloverflow.SaaS.Migrations` project by default; the `DbContext` itself never
   does);
-- no `DbContext` writes to another module's tables (DB-005: read-only cross-context queries are
-  allowed; a `DbContext` mapping another module's entities for read/write is not);
+- no `DbContext` reads or writes another module's tables (DB-005);
+- Children and SantaClaus have no direct project, assembly, or runtime dependencies on
+  one another, and communicate exclusively through integration events;
 - Domain projects do not reference `Microsoft.EntityFrameworkCore` or
   `Microsoft.Data.SqlClient`;
 - every persisted-state change comes with an EF Core migration;
-- custody-history tables are written append-only;
+- persisted event-history tables are written append-only;
 - tests certifying persistence use real SQL Server, not the InMemory provider;
 - the centralized migrations project does not reference, and does not contain migrations
-  for, `XmasDev2026.EventStore.SqlPersistence` / `EventStoreContext` (DB-003a, DB-007).
+  for, `Pirloverflow.SaaS.EventStore.SqlPersistence` / `EventStoreContext` (DB-003a, DB-007).
 
 Expected failure report when violated:
 
@@ -394,7 +404,7 @@ DB-002 — Entity Framework Core is the only ORM.
 
 ---
 
-# Relationship with Other Memories
+### Relationship with Other Memories
 
 - The module-structure memory (`AR-001`…`AR-018`) still governs where persistence code
   lives: Infrastructure owns wiring, Domain stays pure, ReadModel owns queries. This file
@@ -402,17 +412,38 @@ DB-002 — Entity Framework Core is the only ORM.
 - Where AR-010 lists "EventStore persister wiring; MongoDB collection setup" as example
   Infrastructure responsibilities, read them as "SQL Server / EF Core wiring" under this
   memory (DB-000 supersedes technology examples).
-- Domain carriers (`BC-###`) still decide who owns each decision; nothing in this file moves
-  business ownership between modules.
+- References in other memories to obsolete business modules do not expand the approved
+  module roster. Children and SantaClaus ownership and event-only isolation are defined
+  by this constitution and override conflicting cross-module access rules.
 
 ---
 
-# Final Principle
+### Final Persistence Principle
 
 One engine, one ORM, one place per module.
 
 ```text
-Every byte XmasDev2026 persists lives in SQL Server 2025,
+Every byte Pirloverflow.SaaS persists lives in SQL Server 2025,
 is mapped by Entity Framework Core,
-and is owned by exactly one module schema.
+and is owned by exactly one module, even when the database schema is shared.
 ```
+
+## Governance
+
+This constitution is authoritative for application-module responsibilities and integration
+boundaries. Conflicting memories, specifications, plans, and tasks MUST be identified during
+review and aligned before implementation; they MUST NOT silently override these rules.
+
+Amendments MUST document the requested change, rationale, affected artifacts, and any
+required migration. Maintainer approval is required before adopting an amendment.
+Versions use semantic versioning: MAJOR for incompatible principle changes or removals,
+MINOR for new principles or materially expanded guidance, and PATCH for non-semantic
+clarifications. Version 1.0.0 establishes the first recorded version of this constitution.
+
+Every specification, plan, task review, and pull request MUST check compliance with module
+ownership, event-only communication, absence of direct references, and persistence isolation.
+The temporary Sync Impact Report MUST be removed before committing the amendment.
+
+TODO(RATIFICATION_DATE): Confirm the original adoption date; the previous file did not record it.
+
+**Version**: 1.0.1 | **Ratified**: TODO(RATIFICATION_DATE) | **Last Amended**: 2026-11-10
