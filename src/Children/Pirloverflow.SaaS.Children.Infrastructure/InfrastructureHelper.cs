@@ -33,7 +33,7 @@ public static class InfrastructureHelper
 
         services.AddDbContextFactory<ChildrenDbContext>(options =>
             options.UseSqlServer(connectionString, sql => sql
-                .MigrationsHistoryTable("ChildrenEfMigrationsHistory", "dbo")
+                .MigrationsHistoryTable("__EFMigrationsHistory_Children", "dbo")
                 .MigrationsAssembly("Pirloverflow.SaaS.Migrations")));
         services.AddSingleton<IIntegrationEventSerializer, ChildrenIntegrationEventSerializer>();
         services.AddSingleton<IEventHubsCapacityProbe, EventHubsCapacityProbe>();

@@ -29,19 +29,19 @@ public sealed class ChildrenDbContext(DbContextOptions<ChildrenDbContext> option
 
     public override int SaveChanges()
     {
-        EnsureAppendOnlyEvidence();
+        EnsureIntegrationEventsAreAppendOnly();
         return base.SaveChanges();
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        EnsureAppendOnlyEvidence();
+        EnsureIntegrationEventsAreAppendOnly();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        EnsureAppendOnlyEvidence();
+        EnsureIntegrationEventsAreAppendOnly();
         return base.SaveChangesAsync(cancellationToken);
     }
 
@@ -49,11 +49,11 @@ public sealed class ChildrenDbContext(DbContextOptions<ChildrenDbContext> option
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default)
     {
-        EnsureAppendOnlyEvidence();
+        EnsureIntegrationEventsAreAppendOnly();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
-    private void EnsureAppendOnlyEvidence()
+    private void EnsureIntegrationEventsAreAppendOnly()
     {
         var changedEvents = ChangeTracker.Entries<IntegrationEventRecord>()
             .Where(entry => entry.State is EntityState.Modified or EntityState.Deleted)
