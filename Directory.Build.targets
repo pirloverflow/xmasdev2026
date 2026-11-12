@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup>
+    <PackageReference Update="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Update="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

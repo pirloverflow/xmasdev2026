@@ -10,6 +10,7 @@
 *.userosscache
 *.sln.docstates
 *.env
+.env*
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
@@ -427,3 +428,13 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 .tokensave
+
+# Local test outputs, snapshots, credentials, and runtime state
+**/playwright-report/
+**/test-results/
+tests/**/.test-snapshots/
+**/secrets/
+*.secrets.json
+**/appsettings.*.local.json
+**/.aspire/state/
+**/.aspire/data/
