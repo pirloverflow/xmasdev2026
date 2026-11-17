@@ -1,0 +1,38 @@
+<Solution>
+  <Folder Name="/10 Children/">
+    <Project Path="src/Children/Pirloverflow.SaaS.Children.Application/Pirloverflow.SaaS.Children.Application.csproj" />
+    <Project Path="src/Children/Pirloverflow.SaaS.Children.Contracts/Pirloverflow.SaaS.Children.Contracts.csproj" />
+    <Project Path="src/Children/Pirloverflow.SaaS.Children.Domain/Pirloverflow.SaaS.Children.Domain.csproj" />
+    <Project Path="src/Children/Pirloverflow.SaaS.Children.Infrastructure/Pirloverflow.SaaS.Children.Infrastructure.csproj" />
+    <Project Path="src/Children/Pirloverflow.SaaS.Children.Web/Pirloverflow.SaaS.Children.Web.csproj" />
+    <Project Path="src/Children/Pirloverflow.SaaS.Children.WebApi/Pirloverflow.SaaS.Children.WebApi.csproj" />
+  </Folder>
+  <Folder Name="/20 Contracts/">
+    <Project Path="src/Contracts/Pirloverflow.SaaS.Children.IntegrationEvents/Pirloverflow.SaaS.Children.IntegrationEvents.csproj" />
+    <Project Path="src/Contracts/Pirloverflow.SaaS.SantaClaus.IntegrationEvents/Pirloverflow.SaaS.SantaClaus.IntegrationEvents.csproj" />
+  </Folder>
+  <Folder Name="/30 SantaClaus/">
+    <Project Path="src/SantaClaus/Pirloverflow.SaaS.SantaClaus.Application/Pirloverflow.SaaS.SantaClaus.Application.csproj" />
+    <Project Path="src/SantaClaus/Pirloverflow.SaaS.SantaClaus.Contracts/Pirloverflow.SaaS.SantaClaus.Contracts.csproj" />
+    <Project Path="src/SantaClaus/Pirloverflow.SaaS.SantaClaus.Domain/Pirloverflow.SaaS.SantaClaus.Domain.csproj" />
+    <Project Path="src/SantaClaus/Pirloverflow.SaaS.SantaClaus.Infrastructure/Pirloverflow.SaaS.SantaClaus.Infrastructure.csproj" />
+    <Project Path="src/SantaClaus/Pirloverflow.SaaS.SantaClaus.Web/Pirloverflow.SaaS.SantaClaus.Web.csproj" />
+    <Project Path="src/SantaClaus/Pirloverflow.SaaS.SantaClaus.WebApi/Pirloverflow.SaaS.SantaClaus.WebApi.csproj" />
+  </Folder>
+  <Folder Name="/40 Tests/" />
+  <Folder Name="/40 Tests/SantaClaus/">
+    <Project Path="tests/SantaClaus/Pirloverflow.SaaS.SantaClaus.ContractTests/Pirloverflow.SaaS.SantaClaus.ContractTests.csproj" />
+    <Project Path="tests/SantaClaus/Pirloverflow.SaaS.SantaClaus.EndToEndTests/Pirloverflow.SaaS.SantaClaus.EndToEndTests.csproj" />
+    <Project Path="tests/SantaClaus/Pirloverflow.SaaS.SantaClaus.IntegrationTests/Pirloverflow.SaaS.SantaClaus.IntegrationTests.csproj" />
+    <Project Path="tests/SantaClaus/Pirloverflow.SaaS.SantaClaus.UnitTests/Pirloverflow.SaaS.SantaClaus.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/80 Infrastructure/">
+    <Project Path="src/Pirloverflow.SaaS.Migrations/Pirloverflow.SaaS.Migrations.csproj" />
+    <Project Path="src/Pirloverflow.SaaS.ServiceDefaults/Pirloverflow.SaaS.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/90 Tests/">
+    <Project Path="tests/Children/Pirloverflow.SaaS.Children.EndToEndTests/Pirloverflow.SaaS.Children.EndToEndTests.csproj" />
+    <Project Path="tests/Children/Pirloverflow.SaaS.Children.IntegrationTests/Pirloverflow.SaaS.Children.IntegrationTests.csproj" />
+    <Project Path="tests/Children/Pirloverflow.SaaS.Children.UnitTests/Pirloverflow.SaaS.Children.UnitTests.csproj" />
+  </Folder>
+</Solution>

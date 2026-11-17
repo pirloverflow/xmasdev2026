@@ -1,0 +1,11 @@
+@Pirloverflow.SaaS.SantaClaus.WebApi_HostAddress = http://localhost:5027
+
+GET {{Pirloverflow.SaaS.SantaClaus.WebApi_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{Pirloverflow.SaaS.SantaClaus.WebApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

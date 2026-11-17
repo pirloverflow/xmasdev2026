@@ -1,9 +1,17 @@
-# XmasDev2026 Distributed Solution Structure - Architecture Memory
+# Pirloverflow.SaaS Module Structure - Architecture Memory
+
+**Current baseline (2026-11-17)**: This memory is subordinate to
+`.specify/memory/constitution.md` version 1.0.0. The approved solution is
+`Pirloverflow.SaaS`, with Children and SantaClaus as business modules. The
+architecture rules below are aligned to that baseline; prior incompatible
+XmasDev2026 service-tree and transport examples are retained only as historical
+context and are not requirements. The constitution's unknown original
+ratification date remains unknown.
 
 ## Purpose
 
-This file defines the mandatory solution, service, and project structure for
-XmasDev2026 (Santa as a Service).
+This file defines the approved solution, module, and project structure for
+Pirloverflow.SaaS in the educational XmasDev2026 repository.
 
 It is global architecture memory for Spec Kit agents, Copilot, implementers, and
 reviewers. It preserves clear ownership and dependency boundaries while the
@@ -56,8 +64,8 @@ The structure in this file supports these confirmed facts:
   validated real-world Santa operation;
 - the exercise includes a public letter-submission experience and an internal
   operational experience;
-- the journey crosses APIs, illustrative AI processing, Azure SQL operations,
-  and asynchronous Azure Service Bus messaging;
+- the journey crosses APIs, illustrative AI processing, SQL Server 2025
+  operations, Event Hubs ingress, and asynchronous Azure Service Bus messaging;
 - participants must be able to follow one letter from submission through
   delivery;
 - a deliberately introduced production failure must be diagnosable through
@@ -74,7 +82,8 @@ The structure in this file supports these confirmed facts:
 
 ## Architectural Style
 
-XmasDev2026 is a small distributed .NET system composed by Microsoft Aspire.
+The approved Pirloverflow.SaaS application is a small distributed .NET system
+composed by Microsoft Aspire.
 
 It is not:
 
@@ -102,9 +111,10 @@ data boundaries, independent runtime behavior, and the learning objective.
 
 ## AR-000 - Precedence and Authority
 
-The project constitution, once ratified, has the highest authority. Subject to
-that constitution, this file is authoritative for physical solution structure
-and dependency boundaries.
+The current project constitution, version 1.0.0, is authoritative for
+architecture and persistence. Its authority does not depend on resolving the
+historical ratification date. Subject to it and approved feature plans, this
+file records shared solution structure and dependency boundaries.
 
 This file constrains:
 
@@ -123,139 +133,117 @@ decision that amends this memory.
 
 ---
 
-## AR-001 - Service Boundaries Must Be Explicit and Justified
+## AR-001 - Module and Host Boundaries Must Be Explicit and Justified
 
-Every independently deployable backend capability is represented by an explicit
-service under:
+The approved business modules live under:
 
 ```text
-src/Services/<ServiceName>/
+src/Children/
+src/SantaClaus/
 ```
 
-A service boundary requires a documented reason involving at least one of:
+Children and SantaClaus each have a Web and WebApi host; their capabilities and
+integration boundaries are recorded in the approved feature plan. Do not turn
+workflow stages or fictional actors into independently deployed services
+without an approved plan. Maintain the fewest-justified-services principle.
 
-- ownership of a cohesive business capability;
-- ownership of persisted data;
-- independent runtime or scaling behavior needed by the exercise;
-- a distinct integration boundary;
-- a distinct failure or observability boundary that supports the learning goal.
+Plans document module/host ownership, data, contracts and the reason a separate
+runtime is necessary:
 
-The ten workflow stages do not automatically become ten services. Fictional
-actors do not automatically become services. A folder, queue, or database table
-does not establish a service boundary.
-
-An approved plan must include a service-boundary table:
-
-| Service | Owned capability | Owned data | Inbound contracts | Outbound contracts | Why separate |
+| Module/host | Owned capability | Owned data | Inbound contracts | Outbound contracts | Why separate |
 |---------|------------------|------------|-------------------|--------------------|--------------|
 | `<name>` | `<capability>` | `<data>` | `<HTTP/messages>` | `<HTTP/messages>` | `<reason>` |
 
-Plans must also explain why adjacent workflow stages remain together or are
-separated. This prevents accidental microservice sprawl and accidental
-centralization.
 
 ---
 
-## AR-002 - Standard Repository Structure
+## AR-002 - Approved Repository Structure
 
-The repository uses this top-level structure once implementation is scaffolded:
+The approved .NET baseline uses:
 
 ```text
 /
-├── XmasDev2026.slnx
-├── Directory.Build.props
-├── Directory.Packages.props
+├── Pirloverflow.SaaS.slnx
+├── global.json
 ├── src/
-│   ├── AppHost/
-│   │   └── XmasDev2026.AppHost/
-│   ├── ServiceDefaults/
-│   │   └── XmasDev2026.ServiceDefaults/
-│   ├── Apps/
-│   │   ├── PublicWeb/
-│   │   └── OperationsWeb/
-│   ├── Services/
-│   │   └── <ServiceName>/
-│   └── BuildingBlocks/
+│   ├── Directory.Build.props
+│   ├── Directory.Packages.props
+│   ├── Children/Pirloverflow.SaaS.Children.{Web,WebApi,Contracts,Domain,Application,Infrastructure}/
+│   ├── SantaClaus/Pirloverflow.SaaS.SantaClaus.{Web,WebApi,Contracts,Domain,Application,Infrastructure}/
+│   ├── Contracts/Pirloverflow.SaaS.{Children,SantaClaus}.IntegrationEvents/
+│   ├── Pirloverflow.SaaS.Migrations/
+│   ├── Pirloverflow.SaaS.ServiceDefaults/
+│   └── Pirloverflow.SaaS.AppHost/apphost.cs
 └── tests/
-    ├── Services/
-    │   └── <ServiceName>/
-    ├── XmasDev2026.ArchitectureTests/
-    └── XmasDev2026.EndToEndTests/
+    ├── Directory.Build.props
+    ├── Directory.Packages.props
+    ├── Children/
+    └── SantaClaus/
 ```
 
 Rules:
 
-- `XmasDev2026.slnx` is the canonical .NET solution.
+- `Pirloverflow.SaaS.slnx` is the canonical .NET solution.
 - Every .NET project belongs to the solution.
-- `Directory.Build.props` contains repository-wide build settings only.
-- `Directory.Packages.props` centrally manages .NET package versions.
+- `src\Directory.Build.props` and `src\Directory.Packages.props` define the
+  shared source build and central package versions; test props import them.
+- `src\Pirloverflow.SaaS.Migrations` centrally owns generated EF migrations.
 - Production source lives under `src/`.
 - Test source lives under `tests/`.
 - Generated artifacts, local secrets, database volumes, and Aspire runtime state
   do not belong in source control.
-- Do not create empty directories or placeholder projects before they are needed.
-
-The frontend framework and resulting files inside `PublicWeb` and
-`OperationsWeb` are decided by an approved plan. Their architectural boundaries
-are fixed by AR-010 regardless of framework.
+- New modules or projects require explicit feature-plan scope; the approved
+  layout is not replaced with the legacy `src/Services`, `src/Apps` or
+  `XmasDev2026.*` examples below.
 
 ---
 
-## AR-003 - Standard Backend Service Structure
+## AR-003 - Business Module Structure
 
-For a service named `<ServiceName>`, use:
-
-```text
-src/Services/<ServiceName>/
-├── XmasDev2026.<ServiceName>.Domain/
-├── XmasDev2026.<ServiceName>.Application/
-├── XmasDev2026.<ServiceName>.Infrastructure/
-├── XmasDev2026.<ServiceName>.Contracts/
-├── XmasDev2026.<ServiceName>.Api/       # when the service exposes HTTP
-└── XmasDev2026.<ServiceName>.Worker/    # when the service runs message/background work
-```
-
-At least one deployable host, `.Api` or `.Worker`, is required. A service may
-have both only when the plan justifies separate runtime processes.
-
-Test projects use:
+The approved Children and SantaClaus module shape is:
 
 ```text
-tests/Services/<ServiceName>/
-├── XmasDev2026.<ServiceName>.UnitTests/
-├── XmasDev2026.<ServiceName>.IntegrationTests/
-└── XmasDev2026.<ServiceName>.ContractTests/   # when it publishes or consumes contracts
+src/<Module>/
+├── Pirloverflow.SaaS.<Module>.Web/
+├── Pirloverflow.SaaS.<Module>.WebApi/
+├── Pirloverflow.SaaS.<Module>.Contracts/
+├── Pirloverflow.SaaS.<Module>.Domain/
+├── Pirloverflow.SaaS.<Module>.Application/
+└── Pirloverflow.SaaS.<Module>.Infrastructure/
 ```
 
-Create a test project only when it has corresponding tests, but every service
-must have unit and integration coverage before its implementation is complete.
+Web owns the interactive experience; WebApi is the composition root and hosts
+API/background lifecycles. Do not add a Worker, AI, Elfi or Renne host for the
+approved SantaClaus feature.
 
-Do not replace the standard layers with ambiguous alternatives such as:
+SantaClaus tests use:
 
 ```text
-XmasDev2026.<ServiceName>.Core
-XmasDev2026.<ServiceName>.Common
-XmasDev2026.<ServiceName>.Manager
-XmasDev2026.<ServiceName>.Helpers
+tests/SantaClaus/
+├── Pirloverflow.SaaS.SantaClaus.UnitTests/
+├── Pirloverflow.SaaS.SantaClaus.IntegrationTests/
+├── Pirloverflow.SaaS.SantaClaus.ContractTests/
+└── Pirloverflow.SaaS.SantaClaus.EndToEndTests/
 ```
 
-An exception for a deliberately thin adapter service requires an explicit
-architecture decision and must still preserve contracts, composition, testing,
-and ownership.
+Children baseline tests remain under `tests/Children`; use them as source
+compatibility evidence without rewriting their history.
 
 ---
 
-## AR-004 - Project References Preserve Layer Boundaries
+## AR-004 - Project References Preserve Module Boundaries
 
-Allowed references inside one service are:
+Allowed references:
 
 ```text
-Contracts      -> .NET base libraries and approved contract-only building blocks
-Domain         -> .NET base libraries
-Application    -> Domain, Contracts
-Infrastructure -> Application, Domain, Contracts
-Api            -> Application, Infrastructure, Contracts, ServiceDefaults
-Worker         -> Application, Infrastructure, Contracts, ServiceDefaults
+Web                          -> same-module Contracts, ServiceDefaults
+WebApi                       -> same-module Application, Infrastructure, Contracts, ServiceDefaults
+Application                  -> same-module Domain, same-module IntegrationEvents
+Infrastructure               -> same-module Application, Domain, independent IntegrationEvents
+Domain                       -> Muflone and base .NET only
+Contracts/IntegrationEvents  -> base .NET only
+Migrations                   -> Children.Infrastructure, SantaClaus.Infrastructure
+AppHost                      -> technical hosting packages; hosts are path-based
 ```
 
 Test projects may reference the layers they test.
@@ -277,10 +265,11 @@ The AppHost may reference deployable host projects as required by Aspire project
 resources. It must not reference service Domain, Application, or Infrastructure
 projects directly.
 
-Cross-service compile-time references are allowed only to the publisher-owned
-`.Contracts` project or an approved generated HTTP client package. Runtime
-communication still occurs through HTTP or Azure Service Bus, never by calling
-another service's application classes in-process.
+SantaClaus must not reference Children implementation projects, or vice versa.
+Independent integration-event contracts are the cross-module compile-time
+boundary. Within a module Web uses its WebApi. Children publishes CloudEvents
+directly to Event Hubs for Santa intake; Santa uses Service Bus for Elfi/Renne
+integrations. No cross-module SQL access or in-process calls are allowed.
 
 Architecture tests must enforce the reference matrix.
 
@@ -288,8 +277,8 @@ Architecture tests must enforce the reference matrix.
 
 ## AR-005 - Domain Projects Own Business Behavior
 
-`XmasDev2026.<ServiceName>.Domain` contains business behavior owned by that
-service:
+`Pirloverflow.SaaS.<Module>.Domain` contains business behavior owned by that
+module:
 
 ```text
 Aggregates/
@@ -322,7 +311,7 @@ endpoints, message handlers, EF configurations, prompts, or orchestration code.
 
 ## AR-006 - Application Projects Own Use Cases
 
-`XmasDev2026.<ServiceName>.Application` coordinates the service's use cases.
+`Pirloverflow.SaaS.<Module>.Application` coordinates the module's use cases.
 
 It may contain:
 
@@ -357,7 +346,7 @@ the public `.Contracts` project merely to reuse them.
 
 ## AR-007 - Infrastructure Projects Own Technical Adapters
 
-`XmasDev2026.<ServiceName>.Infrastructure` implements Application ports and owns
+`Pirloverflow.SaaS.<Module>.Infrastructure` implements Application ports and owns
 technical integration.
 
 Typical structure:
@@ -385,7 +374,7 @@ Only create folders needed by the service.
 Infrastructure owns:
 
 - EF Core mappings and migrations;
-- Azure SQL repositories and transaction implementation;
+- SQL Server 2025 repositories and transaction implementation;
 - transactional outbox and inbox/idempotency persistence;
 - Azure Service Bus senders, processors, and message serialization;
 - Azure AI and other external SDK adapters;
@@ -408,8 +397,9 @@ Persistence must also comply with:
 
 ## AR-008 - Contracts Are Explicit and Publisher-Owned
 
-`XmasDev2026.<ServiceName>.Contracts` contains contracts published by the
-service for use outside its process.
+`Pirloverflow.SaaS.<Module>.Contracts` contains module-specific HTTP/API
+contracts. Independent publisher-owned integration events live in
+`src\Contracts\Pirloverflow.SaaS.<Publisher>.IntegrationEvents`.
 
 It may contain:
 
@@ -445,9 +435,10 @@ contracts remain owned by the component whose fact or capability they describe.
 
 ---
 
-## AR-009 - Deployable Hosts Are Composition Roots
+## AR-009 - WebApi Hosts Are Composition Roots
 
-`.Api` and `.Worker` projects are thin deployable hosts.
+The module's `WebApi` project is the API composition root; its Web project owns
+the interactive user experience.
 
 They own:
 
@@ -470,9 +461,8 @@ API endpoints:
 - do not send Service Bus messages directly;
 - do not call another service's implementation classes.
 
-Worker handlers enter through Application use cases and preserve the same
-ownership, validation, transaction, idempotency, and observability rules as HTTP
-requests.
+The approved WebApi also owns hosted processors, durable dispatchers and health
+endpoints; do not create a separate Worker merely to process background work.
 
 Each deployable host must expose liveness and readiness health checks appropriate
 to its dependencies.
@@ -481,11 +471,11 @@ to its dependencies.
 
 ## AR-010 - Frontends Use Service APIs, Not Infrastructure
 
-The project has two experience boundaries:
+The approved experiences are:
 
 ```text
-src/Apps/PublicWeb/       # fictional child-facing letter submission
-src/Apps/OperationsWeb/   # Santa, elf, and PirlOverflow operational experience
+src/Children/Pirloverflow.SaaS.Children.Web/
+src/SantaClaus/Pirloverflow.SaaS.SantaClaus.Web/
 ```
 
 Their framework and internal structure are plan decisions.
@@ -493,7 +483,7 @@ Their framework and internal structure are plan decisions.
 Both frontends:
 
 - communicate through approved HTTP APIs or an approved backend-for-frontend;
-- never connect directly to Azure SQL;
+- never connect directly to application SQL;
 - never publish directly to Azure Service Bus;
 - never reference service Domain or Infrastructure projects;
 - never embed business authority in client-only checks;
@@ -509,16 +499,18 @@ implementation.
 
 ## AR-011 - AppHost Orchestrates; It Does Not Own Behavior
 
-`XmasDev2026.AppHost` is the local distributed application composition root.
+`Pirloverflow.SaaS.AppHost` is the local distributed application composition
+root, authored as `src\Pirloverflow.SaaS.AppHost\apphost.cs`.
 
 It declares:
 
 - backend service projects;
 - frontend projects or frontend development servers;
-- SQL Server and service-owned database references;
-- Azure Service Bus or an approved local development equivalent supplied by the
-  chosen Aspire integration;
-- Azure AI configuration references or emulation/test adapters;
+- explicitly pinned SQL Server 2025 and migration commands;
+- the approved Event Hubs, Blob/Azurite, Service Bus emulator and local
+  development resources;
+- external Foundry and Entra configuration references, not fake production
+  adapters;
 - migration resources;
 - dependency ordering;
 - health-check dependencies;
@@ -546,7 +538,7 @@ the same component ownership and contracts.
 
 ## AR-012 - ServiceDefaults Is Technical and Universal
 
-`XmasDev2026.ServiceDefaults` configures technical behavior shared by deployable
+`Pirloverflow.SaaS.ServiceDefaults` configures technical behavior shared by deployable
 .NET hosts:
 
 - OpenTelemetry tracing, metrics, and logging;
@@ -571,13 +563,17 @@ standard registration entry point.
 
 ---
 
-## AR-013 - Cross-Service Communication Uses HTTP or Azure Service Bus
+## AR-013 - Cross-Module Communication Uses Approved Event Contracts
 
-Approved runtime communication mechanisms are:
+For the approved Children/SantaClaus feature:
 
-- HTTP for request/response collaboration that requires an immediate answer;
-- Azure Service Bus for asynchronous commands, integration events, retries, and
-  decoupled workflow progression.
+- Children publishes versioned CloudEvents directly to Azure Event Hubs; Santa
+  consumes them with a hosted processor at WebApi startup.
+- Santa publishes operational and fulfillment facts through Azure Service Bus.
+- Web-to-WebApi interaction is HTTP and the authorized SignalR hub within the
+  SantaClaus module.
+- Cross-module collaboration uses publisher-owned integration-event contracts,
+  never direct calls or shared-database access.
 
 Do not communicate between services through:
 
@@ -635,7 +631,7 @@ engine.
 ## AR-015 - AI Is an Adapter, Not a Domain Authority
 
 Azure AI integration belongs behind an Application port implemented in the
-owning service's Infrastructure project.
+owning module's Infrastructure project.
 
 Rules:
 
@@ -660,22 +656,23 @@ does not become confirmed policy without the designated authority.
 
 ---
 
-## AR-016 - Data Ownership Matches Service Ownership
+## AR-016 - Data Ownership Matches Module Ownership
 
-Every persisted record has exactly one owning service.
+Every persisted record has exactly one owning business module.
 
-The owning service:
+The owning module:
 
-- defines the schema and EF Core model;
-- owns migrations;
+- defines its EF Core model and tables in shared `dbo`;
 - performs all writes;
 - exposes required data through contracts;
 - publishes facts needed by other services;
 - protects history and idempotency.
 
-One Azure SQL Database may host multiple service-owned schemas for the
-educational environment. That physical consolidation does not create shared
-ownership.
+Children and SantaClaus use separate DbContexts and own distinct tables in the
+shared `dbo` schema of the approved SQL Server 2025 application database.
+Centralized EF migrations live in `src\Pirloverflow.SaaS.Migrations`, with
+per-context history tables. Physical co-location does not permit cross-module
+reads, writes or foreign keys.
 
 Frontends and other services must not query an owner's tables directly. Read
 models that combine information are explicit owned projections built from APIs
@@ -696,7 +693,7 @@ The exercise must make component collaboration and failure propagation visible.
 Every deployable component must:
 
 - use ServiceDefaults or an equivalent approved frontend telemetry setup;
-- propagate W3C trace context over HTTP and Azure Service Bus;
+- propagate W3C trace context over HTTP, Event Hubs and Azure Service Bus;
 - include `LetterId` and `WishId` in structured scopes and trace attributes when
   applicable;
 - preserve message, correlation, and causation identifiers;
@@ -756,7 +753,7 @@ Testing responsibilities are:
 
 ```text
 Unit tests          Domain and Application behavior without infrastructure
-Integration tests   Azure SQL, Service Bus adapters, AI test adapters, HTTP clients
+Integration tests   SQL Server 2025, Event Hubs/Service Bus adapters, AI test adapters, HTTP clients
 Contract tests      Published HTTP and message compatibility
 Architecture tests  Project references, naming, ownership, forbidden dependencies
 End-to-end tests    Complete Aspire-composed fictional letter journey
@@ -786,17 +783,15 @@ the boundaries being demonstrated.
 
 ## AR-020 - The Solution Registers Every Project and Component
 
-Every .NET project is added to `XmasDev2026.slnx` in a matching solution folder:
+Every .NET project is added to `Pirloverflow.SaaS.slnx` in a matching solution
+folder:
 
 ```text
-/Apps
-/Hosts
-/ServiceDefaults
-/Services/<ServiceName>
-/BuildingBlocks
-/Tests/Services/<ServiceName>
-/Tests/Architecture
-/Tests/EndToEnd
+/10 Children
+/20 Contracts
+/30 SantaClaus
+/80 Infrastructure
+/90 Tests
 ```
 
 Every deployable component is registered explicitly in AppHost.
@@ -884,7 +879,7 @@ When uncertain, keep code with the owning service.
 All .NET assemblies and root namespaces begin with:
 
 ```text
-XmasDev2026.
+Pirloverflow.SaaS.
 ```
 
 Service names use singular capability-oriented PascalCase names approved by the
@@ -1031,11 +1026,10 @@ business necessities. They are educational and architecture constraints.
 A plan must:
 
 - cite this memory;
-- include the AR-001 service-boundary table;
-- map every approved behavior to one owning service;
-- use the AR-002 and AR-003 repository structure;
+- map each approved behavior and persistent record to its owning module;
+- use the approved AR-002/AR-003 repository and module structure;
 - include the AR-004 reference matrix for new projects;
-- define HTTP and Service Bus boundaries;
+- define HTTP, Event Hubs and Service Bus boundaries as approved;
 - identify publisher ownership and contract versions;
 - define persistence ownership under the database memory;
 - define AppHost resources and dependencies;
@@ -1044,27 +1038,27 @@ A plan must:
 - define frontend-to-API communication;
 - define fault-injection placement for the deliberate failure;
 - define unit, integration, contract, architecture, and end-to-end coverage;
-- explain any exception to the standard structure.
+- preserve the current constitution and explain any approved boundary extension.
 
 A plan must not create one service per workflow stage without independent
 justification.
 
 ## Rules for `tasks.md`
 
-Expected structural tasks for a new service include:
+Expected structural tasks for an approved module include:
 
 ```markdown
-- [ ] Create `src/Services/<ServiceName>/` using the standard projects.
-- [ ] Add service projects to `XmasDev2026.slnx`.
+- [ ] Create the approved `Pirloverflow.SaaS.<Module>` layer projects.
+- [ ] Add module projects to `Pirloverflow.SaaS.slnx`.
 - [ ] Implement and test the allowed project-reference graph.
-- [ ] Register the API/Worker project in `XmasDev2026.AppHost`.
+- [ ] Register the approved Web/WebApi hosts in the file-based AppHost.
 - [ ] Register ServiceDefaults, health checks, and OpenTelemetry.
-- [ ] Define publisher-owned HTTP and message contracts.
-- [ ] Configure Azure Service Bus consumers with idempotent processing.
-- [ ] Configure the service-owned Azure SQL schema, DbContext, and migrations.
+- [ ] Define publisher-owned HTTP/Event Hubs/Service Bus contracts as applicable.
+- [ ] Configure idempotent consumers for each approved transport.
+- [ ] Configure module-owned tables, DbContext, and centralized migrations.
 - [ ] Add transactional outbox/inbox processing where messages change state.
 - [ ] Add UnitTests, IntegrationTests, and applicable ContractTests.
-- [ ] Extend `XmasDev2026.ArchitectureTests`.
+- [ ] Extend module architecture tests.
 - [ ] Extend the Aspire-composed end-to-end journey.
 - [ ] Verify LetterId, WishId, trace, message, and causation propagation.
 ```
@@ -1072,9 +1066,9 @@ Expected structural tasks for a new service include:
 Expected composition tasks include:
 
 ```markdown
-- [ ] Create or update `XmasDev2026.AppHost` resources and dependencies.
-- [ ] Create or update `XmasDev2026.ServiceDefaults`.
-- [ ] Wire PublicWeb and OperationsWeb only through approved APIs.
+- [ ] Create or update `Pirloverflow.SaaS.AppHost` resources and dependencies.
+- [ ] Create or update `Pirloverflow.SaaS.ServiceDefaults`.
+- [ ] Wire module Web experiences only through their approved WebApi.
 - [ ] Add deterministic demo failure configuration and reset behavior.
 - [ ] Verify the failure is diagnosable in the Aspire Dashboard.
 ```
@@ -1082,7 +1076,7 @@ Expected composition tasks include:
 Do not generate tasks that:
 
 - implement one service's behavior in another service's project;
-- add direct cross-service database access;
+- add direct cross-module database access;
 - place business rules in AppHost, ServiceDefaults, frontends, or AI prompts;
 - share Domain or Infrastructure projects between services;
 - create a generic shared business kernel;
@@ -1098,11 +1092,11 @@ Do not generate tasks that:
 Architecture tests and reviews must detect:
 
 - projects outside the standard repository structure;
-- assemblies not prefixed with `XmasDev2026.`;
+- assemblies not prefixed with `Pirloverflow.SaaS.`;
 - missing solution registration;
 - missing AppHost registration for deployable components;
 - forbidden project references from AR-004;
-- cross-service references to implementation projects;
+- cross-module references to implementation projects;
 - Domain dependencies on EF Core, Azure SDKs, Aspire, HTTP, or telemetry SDKs;
 - Application dependencies on Infrastructure;
 - contracts exposing domain or persistence types;
@@ -1149,7 +1143,8 @@ another service's implementation.
 Violates:
 AR-004 - Project references preserve layer boundaries.
 AR-008 - Contracts are explicit and publisher-owned.
-AR-013 - Cross-service communication uses HTTP or Azure Service Bus.
+AR-013 - Cross-module communication uses the approved Event Hubs, Service Bus,
+and in-module HTTP boundaries.
 ```
 
 ## Expected Authority Failure
@@ -1177,20 +1172,20 @@ AR-015 - AI is an adapter, not a domain authority.
 - The Santa-as-a-Service problem definition establishes workflow stages,
   fictional actors, decision authority, synthetic-data boundaries, and the
   observability learning goal.
-- The database memory defines Azure SQL, EF Core, service-owned schemas,
-  migrations, history, outbox/inbox, and persistence testing.
+- The database memory defines SQL Server 2025, EF Core, module-owned tables in
+  `dbo`, central migrations, history, outbox/inbox, and persistence testing.
 - Feature specifications define approved behavior and invariants.
-- Implementation plans select the minimum justified service boundaries and map
-  them into this standard structure.
-- If a future ratified constitution conflicts with this memory, the constitution
-  prevails and this file must be amended explicitly.
+- Implementation plans refine the approved module boundaries without
+  introducing unrelated business modules or changing constitutional rules.
+- The current constitution prevails over historical or conflicting memory text;
+  amend this file to keep its active guidance aligned.
 
 Domain ownership and physical structure must agree:
 
 ```text
 Domain artifacts answer: Who may decide?
 This memory answers:     Which component owns and implements that decision?
-Database memory answers: Which service owns the resulting records?
+Database memory answers: Which module owns the resulting records?
 ```
 
 ---
@@ -1200,11 +1195,11 @@ Database memory answers: Which service owns the resulting records?
 Distributed does not mean fragmented.
 
 ```text
-Create the fewest explicit services that preserve ownership and teach the
-distributed journey.
+Create the fewest justified hosts and modules that preserve ownership and teach
+the approved distributed journey.
 
 Keep business behavior in Domain and Application.
-Keep Azure, SQL, Service Bus, AI, and telemetry in Infrastructure.
+Keep Azure, SQL, Event Hubs, Service Bus, AI, and telemetry in Infrastructure.
 Keep AppHost and ServiceDefaults technical.
 Communicate only through explicit contracts.
 Make every boundary observable from submission through delivery.

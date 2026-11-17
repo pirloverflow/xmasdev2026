@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+    <PackageReference Include="Azure.Messaging.EventHubs.Processor" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="Azure.Identity" />
+    <ProjectReference Include="..\Pirloverflow.SaaS.SantaClaus.Application\Pirloverflow.SaaS.SantaClaus.Application.csproj" />
+    <ProjectReference Include="..\Pirloverflow.SaaS.SantaClaus.Domain\Pirloverflow.SaaS.SantaClaus.Domain.csproj" />
+    <ProjectReference Include="..\..\Contracts\Pirloverflow.SaaS.Children.IntegrationEvents\Pirloverflow.SaaS.Children.IntegrationEvents.csproj" />
+    <ProjectReference Include="..\..\Contracts\Pirloverflow.SaaS.SantaClaus.IntegrationEvents\Pirloverflow.SaaS.SantaClaus.IntegrationEvents.csproj" />
+  </ItemGroup>
+
+</Project>

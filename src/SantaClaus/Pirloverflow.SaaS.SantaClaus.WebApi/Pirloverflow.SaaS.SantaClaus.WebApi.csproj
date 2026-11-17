@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <ProjectReference Include="..\Pirloverflow.SaaS.SantaClaus.Application\Pirloverflow.SaaS.SantaClaus.Application.csproj" />
+    <ProjectReference Include="..\Pirloverflow.SaaS.SantaClaus.Infrastructure\Pirloverflow.SaaS.SantaClaus.Infrastructure.csproj" />
+    <ProjectReference Include="..\Pirloverflow.SaaS.SantaClaus.Contracts\Pirloverflow.SaaS.SantaClaus.Contracts.csproj" />
+    <ProjectReference Include="..\..\Pirloverflow.SaaS.ServiceDefaults\Pirloverflow.SaaS.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+</Project>

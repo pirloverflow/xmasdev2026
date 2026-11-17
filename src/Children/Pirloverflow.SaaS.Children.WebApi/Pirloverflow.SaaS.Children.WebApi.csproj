@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pirloverflow.SaaS.Children.Application\Pirloverflow.SaaS.Children.Application.csproj" />
+    <ProjectReference Include="..\Pirloverflow.SaaS.Children.Infrastructure\Pirloverflow.SaaS.Children.Infrastructure.csproj" />
+    <ProjectReference Include="..\Pirloverflow.SaaS.Children.Contracts\Pirloverflow.SaaS.Children.Contracts.csproj" />
+    <ProjectReference Include="..\..\Pirloverflow.SaaS.ServiceDefaults\Pirloverflow.SaaS.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+</Project>

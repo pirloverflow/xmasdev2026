@@ -1,0 +1,8 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pirloverflow.SaaS.SantaClaus.Domain\Pirloverflow.SaaS.SantaClaus.Domain.csproj" />
+    <ProjectReference Include="..\..\Contracts\Pirloverflow.SaaS.SantaClaus.IntegrationEvents\Pirloverflow.SaaS.SantaClaus.IntegrationEvents.csproj" />
+  </ItemGroup>
+
+</Project>

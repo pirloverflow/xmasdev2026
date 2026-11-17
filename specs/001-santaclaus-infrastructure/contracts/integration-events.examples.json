@@ -1,0 +1,220 @@
+[
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "source": "urn:pirloverflow:saas:children",
+    "type": "children.letter-submitted.v2",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:00:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000401",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "requestId": "00000000-0000-4000-8000-000000000401",
+      "childReference": "00000000-0000-4000-8000-000000000301",
+      "seasonYear": 2026,
+      "childName": "Bambino Demo",
+      "childEmail": "demo-child@example.invalid",
+      "originalText": "Caro Babbo Natale, vorrei un trenino rosso.",
+      "wishes": [{
+        "wishId": "00000000-0000-4000-8000-000000000201",
+        "ordinal": 1,
+        "originalText": "un trenino rosso",
+        "originalQuantityText": null
+      }]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000002",
+    "source": "urn:pirloverflow:saas:santaclaus",
+    "type": "santaclaus.letter-evaluated.v1",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:01:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000001",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "evaluationId": "00000000-0000-4000-8000-000000000501",
+      "inputRevision": 1,
+      "wishes": [{
+        "wishId": "00000000-0000-4000-8000-000000000201",
+        "reviewRequired": true
+      }]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000003",
+    "source": "urn:pirloverflow:saas:santaclaus",
+    "type": "santaclaus.wish-approved.v1",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:03:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000402",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "wishId": "00000000-0000-4000-8000-000000000201",
+      "childReference": "00000000-0000-4000-8000-000000000301",
+      "decisionId": "00000000-0000-4000-8000-000000000601",
+      "approvalVersion": 1,
+      "approvedGift": { "description": "Trenino rosso", "catalogItemId": null },
+      "quantity": 1,
+      "approvedAtUtc": "2026-11-17T10:03:00Z",
+      "reason": "Interpretazione revisionata e approvata da Santa.",
+      "santaActorId": "00000000-0000-4000-8000-000000000701",
+      "isAlternative": false,
+      "quantityExceptionReason": null,
+      "lateApprovalReason": null
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000004",
+    "source": "urn:pirloverflow:saas:elves",
+    "type": "elves.fulfillment-progressed.v1",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:04:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000003",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "wishId": "00000000-0000-4000-8000-000000000201",
+      "childReference": "00000000-0000-4000-8000-000000000301",
+      "approvalDecisionId": "00000000-0000-4000-8000-000000000601",
+      "producerStreamId": "demo-wish-approval-elves",
+      "producerSequence": 1,
+      "predecessorEventId": "00000000-0000-4000-8000-000000000003",
+      "stage": "ProductionPlanning",
+      "packageId": null,
+      "actorId": "elf-demo",
+      "actorRole": "Elf"
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000005",
+    "source": "urn:pirloverflow:saas:elves",
+    "type": "elves.fulfillment-progressed.v1",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:05:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000004",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "wishId": "00000000-0000-4000-8000-000000000201",
+      "childReference": "00000000-0000-4000-8000-000000000301",
+      "approvalDecisionId": "00000000-0000-4000-8000-000000000601",
+      "producerStreamId": "demo-wish-approval-elves",
+      "producerSequence": 2,
+      "predecessorEventId": "00000000-0000-4000-8000-000000000004",
+      "stage": "GiftPreparation",
+      "packageId": null,
+      "actorId": "elf-demo",
+      "actorRole": "Elf"
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000006",
+    "source": "urn:pirloverflow:saas:elves",
+    "type": "elves.fulfillment-progressed.v1",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:06:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000005",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "wishId": "00000000-0000-4000-8000-000000000201",
+      "childReference": "00000000-0000-4000-8000-000000000301",
+      "approvalDecisionId": "00000000-0000-4000-8000-000000000601",
+      "producerStreamId": "demo-wish-approval-elves",
+      "producerSequence": 3,
+      "predecessorEventId": "00000000-0000-4000-8000-000000000005",
+      "stage": "PackageReady",
+      "packageId": "00000000-0000-4000-8000-000000000801",
+      "actorId": "elf-demo",
+      "actorRole": "Elf"
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000007",
+    "source": "urn:pirloverflow:saas:reindeer",
+    "type": "reindeer.shipment-progressed.v1",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:07:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000006",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "wishId": "00000000-0000-4000-8000-000000000201",
+      "childReference": "00000000-0000-4000-8000-000000000301",
+      "approvalDecisionId": "00000000-0000-4000-8000-000000000601",
+      "producerStreamId": "demo-wish-approval-reindeer",
+      "producerSequence": 1,
+      "predecessorEventId": "00000000-0000-4000-8000-000000000006",
+      "stage": "Loaded",
+      "packageId": "00000000-0000-4000-8000-000000000801",
+      "actorId": "reindeer-logistics-demo",
+      "actorRole": "ReindeerLogistics"
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000008",
+    "source": "urn:pirloverflow:saas:reindeer",
+    "type": "reindeer.shipment-progressed.v1",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:08:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000007",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "wishId": "00000000-0000-4000-8000-000000000201",
+      "childReference": "00000000-0000-4000-8000-000000000301",
+      "approvalDecisionId": "00000000-0000-4000-8000-000000000601",
+      "producerStreamId": "demo-wish-approval-reindeer",
+      "producerSequence": 2,
+      "predecessorEventId": "00000000-0000-4000-8000-000000000007",
+      "stage": "InDelivery",
+      "packageId": "00000000-0000-4000-8000-000000000801",
+      "actorId": "reindeer-logistics-demo",
+      "actorRole": "ReindeerLogistics"
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "00000000-0000-4000-8000-000000000009",
+    "source": "urn:pirloverflow:saas:reindeer",
+    "type": "reindeer.shipment-progressed.v1",
+    "subject": "letters/00000000-0000-4000-8000-000000000101",
+    "time": "2026-11-17T10:09:00Z",
+    "datacontenttype": "application/json",
+    "correlationid": "00000000-0000-4000-8000-000000000101",
+    "causationid": "00000000-0000-4000-8000-000000000008",
+    "data": {
+      "letterId": "00000000-0000-4000-8000-000000000101",
+      "wishId": "00000000-0000-4000-8000-000000000201",
+      "childReference": "00000000-0000-4000-8000-000000000301",
+      "approvalDecisionId": "00000000-0000-4000-8000-000000000601",
+      "producerStreamId": "demo-wish-approval-reindeer",
+      "producerSequence": 3,
+      "predecessorEventId": "00000000-0000-4000-8000-000000000008",
+      "stage": "Delivered",
+      "packageId": "00000000-0000-4000-8000-000000000801",
+      "actorId": "delivery-elf-demo",
+      "actorRole": "DeliveryElf",
+      "loadingEventId": "00000000-0000-4000-8000-000000000007",
+      "deliveryConfirmed": true
+    }
+  }
+]

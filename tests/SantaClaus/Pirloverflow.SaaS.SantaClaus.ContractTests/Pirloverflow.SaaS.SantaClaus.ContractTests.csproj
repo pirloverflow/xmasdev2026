@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\SantaClaus\Pirloverflow.SaaS.SantaClaus.Contracts\Pirloverflow.SaaS.SantaClaus.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\Contracts\Pirloverflow.SaaS.SantaClaus.IntegrationEvents\Pirloverflow.SaaS.SantaClaus.IntegrationEvents.csproj" />
+    <ProjectReference Include="..\..\..\src\Contracts\Pirloverflow.SaaS.Children.IntegrationEvents\Pirloverflow.SaaS.Children.IntegrationEvents.csproj" />
+    <ProjectReference Include="..\..\..\src\Children\Pirloverflow.SaaS.Children.Infrastructure\Pirloverflow.SaaS.Children.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\..\specs\001-santaclaus-infrastructure\contracts\integration-events.schema.json">
+      <Link>Contracts\integration-events.schema.json</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\..\..\specs\001-santaclaus-infrastructure\contracts\integration-events.examples.json">
+      <Link>Contracts\integration-events.examples.json</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pirloverflow:saas:santaclaus:integration-contracts:1",
+  "title": "Synthetic SantaClaus integration events",
+  "oneOf": [
+    { "$ref": "#/$defs/ChildrenLetterSubmittedV2" },
+    { "$ref": "#/$defs/SantaLetterEvaluatedV1" },
+    { "$ref": "#/$defs/SantaWishApprovedV1" },
+    { "$ref": "#/$defs/ElvesFulfillmentProgressedV1" },
+    { "$ref": "#/$defs/ReindeerShipmentProgressedV1" }
+  ],
+  "$defs": {
+    "Id": { "type": "string", "format": "uuid" },
+    "NullableId": { "type": ["string", "null"], "format": "uuid" },
+    "Gift": {
+      "type": "object",
+      "required": ["description", "catalogItemId"],
+      "additionalProperties": false,
+      "properties": {
+        "description": { "type": "string", "minLength": 1 },
+        "catalogItemId": { "type": ["string", "null"] }
+      }
+    },
+    "CloudEvent": {
+      "type": "object",
+      "required": [
+        "specversion", "id", "source", "type", "subject", "time",
+        "datacontenttype", "correlationid", "causationid", "data"
+      ],
+      "properties": {
+        "specversion": { "const": "1.0" },
+        "id": { "$ref": "#/$defs/Id" },
+        "source": { "type": "string", "format": "uri" },
+        "type": { "type": "string", "minLength": 1 },
+        "subject": { "type": "string", "pattern": "^letters/[0-9a-fA-F-]{36}$" },
+        "time": { "type": "string", "format": "date-time" },
+        "datacontenttype": { "const": "application/json" },
+        "correlationid": { "$ref": "#/$defs/Id" },
+        "causationid": { "$ref": "#/$defs/Id" },
+        "traceparent": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+        },
+        "tracestate": { "type": "string" },
+        "data": { "type": "object" }
+      }
+    },
+    "RegisteredWish": {
+      "type": "object",
+      "required": ["wishId", "ordinal", "originalText", "originalQuantityText"],
+      "additionalProperties": false,
+      "properties": {
+        "wishId": { "$ref": "#/$defs/Id" },
+        "ordinal": { "type": "integer", "minimum": 1 },
+        "originalText": { "type": "string", "minLength": 1 },
+        "originalQuantityText": { "type": ["string", "null"] }
+      }
+    },
+    "ChildrenRegistration": {
+      "type": "object",
+      "required": [
+        "letterId", "requestId", "childReference", "seasonYear",
+        "childName", "childEmail", "originalText", "wishes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "letterId": { "$ref": "#/$defs/Id" },
+        "requestId": { "$ref": "#/$defs/Id" },
+        "childReference": { "$ref": "#/$defs/Id" },
+        "seasonYear": { "type": "integer", "minimum": 1, "maximum": 9999 },
+        "childName": { "type": "string", "minLength": 1 },
+        "childEmail": { "type": "string", "format": "email" },
+        "originalText": { "type": "string", "minLength": 1 },
+        "wishes": {
+          "type": "array", "minItems": 1,
+          "items": { "$ref": "#/$defs/RegisteredWish" }
+        }
+      }
+    },
+    "ChildrenLetterSubmittedV2": {
+      "allOf": [
+        { "$ref": "#/$defs/CloudEvent" },
+        {
+          "properties": {
+            "source": { "const": "urn:pirloverflow:saas:children" },
+            "type": { "const": "children.letter-submitted.v2" },
+            "data": { "$ref": "#/$defs/ChildrenRegistration" }
+          }
+        }
+      ]
+    },
+    "EvaluationNotice": {
+      "type": "object",
+      "required": ["letterId", "evaluationId", "inputRevision", "wishes"],
+      "additionalProperties": false,
+      "properties": {
+        "letterId": { "$ref": "#/$defs/Id" },
+        "evaluationId": { "$ref": "#/$defs/Id" },
+        "inputRevision": { "type": "integer", "minimum": 1 },
+        "wishes": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["wishId", "reviewRequired"],
+            "additionalProperties": false,
+            "properties": {
+              "wishId": { "$ref": "#/$defs/Id" },
+              "reviewRequired": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "SantaLetterEvaluatedV1": {
+      "allOf": [
+        { "$ref": "#/$defs/CloudEvent" },
+        {
+          "properties": {
+            "source": { "const": "urn:pirloverflow:saas:santaclaus" },
+            "type": { "const": "santaclaus.letter-evaluated.v1" },
+            "data": { "$ref": "#/$defs/EvaluationNotice" }
+          }
+        }
+      ]
+    },
+    "Approval": {
+      "type": "object",
+      "required": [
+        "letterId", "wishId", "childReference", "decisionId", "approvalVersion",
+        "approvedGift", "quantity", "approvedAtUtc", "reason",
+        "santaActorId", "isAlternative", "quantityExceptionReason", "lateApprovalReason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "letterId": { "$ref": "#/$defs/Id" },
+        "wishId": { "$ref": "#/$defs/Id" },
+        "childReference": { "$ref": "#/$defs/Id" },
+        "decisionId": { "$ref": "#/$defs/Id" },
+        "approvalVersion": { "type": "integer", "minimum": 1 },
+        "approvedGift": { "$ref": "#/$defs/Gift" },
+        "quantity": { "type": "integer", "minimum": 1 },
+        "approvedAtUtc": { "type": "string", "format": "date-time" },
+        "reason": { "type": "string", "minLength": 1 },
+        "santaActorId": { "$ref": "#/$defs/Id" },
+        "isAlternative": { "type": "boolean" },
+        "quantityExceptionReason": { "type": ["string", "null"] },
+        "lateApprovalReason": { "type": ["string", "null"] }
+      },
+      "allOf": [{
+        "if": { "properties": { "quantity": { "minimum": 11 } } },
+        "then": {
+          "properties": {
+            "quantityExceptionReason": { "type": "string", "minLength": 1 }
+          }
+        }
+      }]
+    },
+    "SantaWishApprovedV1": {
+      "allOf": [
+        { "$ref": "#/$defs/CloudEvent" },
+        {
+          "properties": {
+            "source": { "const": "urn:pirloverflow:saas:santaclaus" },
+            "type": { "const": "santaclaus.wish-approved.v1" },
+            "data": { "$ref": "#/$defs/Approval" }
+          }
+        }
+      ]
+    },
+    "OperationalFact": {
+      "type": "object",
+      "required": [
+        "letterId", "wishId", "childReference", "approvalDecisionId",
+        "producerStreamId", "producerSequence", "predecessorEventId",
+        "stage", "packageId", "actorId", "actorRole"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "letterId": { "$ref": "#/$defs/Id" },
+        "wishId": { "$ref": "#/$defs/Id" },
+        "childReference": { "$ref": "#/$defs/Id" },
+        "approvalDecisionId": { "$ref": "#/$defs/Id" },
+        "producerStreamId": { "type": "string", "minLength": 1 },
+        "producerSequence": { "type": "integer", "minimum": 1 },
+        "predecessorEventId": { "$ref": "#/$defs/Id" },
+        "stage": { "type": "string" },
+        "packageId": { "$ref": "#/$defs/NullableId" },
+        "actorId": { "type": "string", "minLength": 1 },
+        "actorRole": { "type": "string" },
+        "loadingEventId": { "$ref": "#/$defs/Id" },
+        "deliveryConfirmed": { "type": "boolean" }
+      }
+    },
+    "ElvesFulfillmentProgressedV1": {
+      "allOf": [
+        { "$ref": "#/$defs/CloudEvent" },
+        {
+          "properties": {
+            "source": { "const": "urn:pirloverflow:saas:elves" },
+            "type": { "const": "elves.fulfillment-progressed.v1" },
+            "data": {
+              "allOf": [
+                { "$ref": "#/$defs/OperationalFact" },
+                {
+                  "properties": {
+                    "stage": {
+                      "enum": ["ProductionPlanning", "InProduction", "GiftPreparation", "PackageReady"]
+                    },
+                    "actorRole": { "const": "Elf" }
+                  },
+                  "allOf": [{
+                    "if": { "properties": { "stage": { "const": "PackageReady" } } },
+                    "then": { "properties": { "packageId": { "$ref": "#/$defs/Id" } } }
+                  }]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ReindeerShipmentProgressedV1": {
+      "allOf": [
+        { "$ref": "#/$defs/CloudEvent" },
+        {
+          "properties": {
+            "source": { "const": "urn:pirloverflow:saas:reindeer" },
+            "type": { "const": "reindeer.shipment-progressed.v1" },
+            "data": {
+              "allOf": [
+                { "$ref": "#/$defs/OperationalFact" },
+                {
+                  "properties": {
+                    "stage": { "enum": ["Loaded", "InDelivery", "Delivered"] },
+                    "packageId": { "$ref": "#/$defs/Id" },
+                    "actorRole": { "enum": ["ReindeerLogistics", "DeliveryElf"] }
+                  },
+                  "allOf": [{
+                    "if": { "properties": { "stage": { "const": "Delivered" } } },
+                    "then": {
+                      "required": ["loadingEventId", "deliveryConfirmed"],
+                      "properties": {
+                        "actorRole": { "const": "DeliveryElf" },
+                        "deliveryConfirmed": { "const": true }
+                      }
+                    }
+                  }]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

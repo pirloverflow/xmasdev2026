@@ -1,9 +1,17 @@
-# XmasDev2026 Database & Data Access - Architecture Memory
+# Pirloverflow.SaaS Database & Data Access - Architecture Memory
+
+**Current baseline (2026-11-17)**: This memory is subordinate to
+`.specify/memory/constitution.md` version 1.0.0. The approved stack is SQL
+Server 2025, EF Core, shared `dbo`, module-owned contexts/tables, and the single
+central `Pirloverflow.SaaS.Migrations` project. Earlier Azure SQL, per-service
+schema and module-local migration prescriptions are superseded where they
+conflict; their history remains in version control. The constitution's unknown
+original ratification date remains unknown.
 
 ## Purpose
 
-This file defines the mandatory persistence technology and data-access rules for
-XmasDev2026 (Santa as a Service).
+This file defines persistence technology and data-access rules for
+Pirloverflow.SaaS in the educational XmasDev2026 repository.
 
 It is global architecture memory for Spec Kit agents, Copilot, implementers, and
 reviewers. It preserves a consistent persistence model across the distributed
@@ -42,9 +50,10 @@ The persistence decisions in this file support these confirmed project facts:
 - the project is an explicitly fictional educational exercise;
 - the primary learning outcome is orchestrating and observing a distributed .NET
   system with Microsoft Aspire;
-- the cloud target uses Azure SQL for persisted application data;
+- the approved application engine is SQL Server 2025; a cloud target is not
+  selected by this feature;
 - the workflow crosses APIs, illustrative AI processing, database operations,
-  and asynchronous Azure Service Bus messaging;
+  Event Hubs ingress, and asynchronous Service Bus messaging;
 - one letter must remain traceable from submission through delivery;
 - only synthetic fictional children and Christmas letters may be processed;
 - the original letter, original wish wording, recommendations, decisions,
@@ -52,28 +61,28 @@ The persistence decisions in this file support these confirmed project facts:
 - architecture choices must not be presented as requirements proven by a real
   Santa operation.
 
-The service boundaries and detailed data model are still design decisions for an
-approved implementation plan. This memory constrains those decisions without
-inventing additional business rules.
+Children and SantaClaus are approved, separately owned modules. The feature
+plan supplies detailed data design without inventing additional business rules.
 
 ---
 
 ## Fixed Technology Decisions
 
-The project-wide persistence stack is:
+The approved application persistence stack is:
 
 ```text
-Cloud relational database : Azure SQL Database
-Local relational database : SQL Server container orchestrated by .NET Aspire
+Application database      : Microsoft SQL Server 2025
+Local relational database : SQL Server 2025 container orchestrated by Aspire
 ORM / data access          : Entity Framework Core
 Provider                   : Microsoft.EntityFrameworkCore.SqlServer
-Asynchronous transport     : Azure Service Bus (not a database)
+Application schema         : dbo, with module-owned tables
+Migrations                 : Pirloverflow.SaaS.Migrations
 ```
 
-The default deployment topology is one Azure SQL Database for the educational
-environment, with an owner-specific schema and `DbContext` for each service that
-persists data. This keeps the demonstration affordable and approachable without
-turning the database into a shared application model.
+Children and SantaClaus use distinct DbContexts and own distinct tables in the
+shared `dbo` schema. Their migrations are in the central migrations project
+with separate context history tables. Event Hubs, Service Bus and Blob
+checkpoints are transport infrastructure, not application databases.
 
 Changing the database engine, ORM, or default topology requires an explicit,
 documented architecture decision. A feature plan must not make that change
@@ -85,9 +94,10 @@ silently.
 
 ## DB-000 - Precedence and Authority
 
-The project constitution, once ratified, has the highest authority. Subject to
-that constitution, this file is authoritative for persistence technology and
-data-access structure.
+The current project constitution, version 1.0.0, is authoritative for
+persistence. Its authority does not depend on resolving the historical
+ratification date. Subject to it and approved feature plans, this file records
+the shared persistence technology and ownership boundaries.
 
 This file constrains:
 
@@ -105,10 +115,12 @@ architecture decision that amends this memory.
 
 ---
 
-## DB-001 - Azure SQL Is the Relational System of Record
+## DB-001 - SQL Server 2025 Is the Relational System of Record
 
-Persisted application state uses Azure SQL Database in Azure and a SQL Server
-container during local development and integration testing.
+All application-owned durable state uses Microsoft SQL Server 2025. Aspire
+orchestrates the pinned SQL Server 2025 container in local development and
+integration tests. Cloud deployment target/provisioning is not implied by this
+feature's architecture memory.
 
 This includes, where required by an approved feature:
 
@@ -138,9 +150,9 @@ Redis or another technology may be proposed later for a non-authoritative cache,
 but it must not become the only copy of business state. Such an addition requires
 an explicit plan and architecture review.
 
-Azure Service Bus carries commands and events. It does not replace durable
-application persistence and must not be treated as the historical system of
-record.
+Azure Event Hubs and Azure Service Bus carry events and commands. Neither
+replaces durable application persistence or becomes its historical system of
+record. Blob Storage contains technical checkpoint/ownership metadata only.
 
 ---
 
@@ -167,23 +179,24 @@ Rules:
 
 ---
 
-## DB-003 - Each Persisting Service Owns Its DbContext and Schema
+## DB-003 - Each Persisting Module Owns Its DbContext and Tables
 
-Every service that owns persisted state owns:
+Each persisting business module owns:
 
 - one primary application `DbContext`;
 - its EF Core mappings;
-- its migrations;
-- its database schema;
+- its tables in the shared `dbo` schema;
 - its database access registration;
 - its transactional outbox and inbox/idempotency data when it publishes or
   consumes messages.
+- its place in the centralized migrations assembly, without a separate
+  module-local migrations project.
 
-Use the approved service name to derive the schema and context names:
+Use the approved module name to derive context and table ownership:
 
 ```text
-<ServiceName>DbContext
-<service_name> schema
+<ModuleName>DbContext
+<ModuleName>-owned tables in dbo
 ```
 
 The exact service names and boundaries belong in an approved architecture plan;
@@ -191,21 +204,19 @@ this memory does not create them.
 
 Ownership rules:
 
-- A service writes only to tables in its own schema.
-- A service must not map another service's entities into its write model.
-- A service must not query another service's tables directly, even when both
-  schemas are in the same Azure SQL Database.
-- Cross-service collaboration uses published contracts, APIs, or asynchronous
+- A module writes only to its own tables in `dbo`.
+- A module must not map another module's entities into its write model.
+- A module must not query another module's tables directly, even though both
+  own tables in the same application database.
+- Cross-module collaboration uses published contracts, APIs, or asynchronous
   messages.
-- Cross-service reporting uses an explicitly owned projection/read model rather
-  than operational joins across service schemas.
-- Database foreign keys do not cross service-owned schemas.
-- Shared EF entity assemblies and a shared cross-service `DbContext` are
+- Cross-module reporting uses an explicitly owned projection/read model rather
+  than operational joins across module-owned tables.
+- Database foreign keys do not cross module ownership.
+- Shared EF entity assemblies and a shared cross-module `DbContext` are
   forbidden.
 
-The single-database topology is a deployment optimization for the exercise, not
-permission to bypass service boundaries. A future move to separate Azure SQL
-databases must not require changes to domain ownership or service contracts.
+Shared schema/database placement does not permit bypassing module boundaries.
 
 ---
 
@@ -287,7 +298,7 @@ Examples from the confirmed fictional domain include:
 
 Use:
 
-- primary and foreign keys inside one service-owned schema;
+- primary and foreign keys inside the owning module's tables in `dbo`;
 - unique indexes for natural idempotency boundaries;
 - check constraints for confirmed scalar invariants;
 - optimistic concurrency tokens for concurrently updated workflow state;
@@ -298,16 +309,18 @@ stored procedure. Open domain questions remain open until approved.
 
 ---
 
-## DB-007 - Migrations Are the Only Schema-Change Mechanism
+## DB-007 - Central EF Migrations Are the Only Schema-Change Mechanism
 
-Every schema change is represented by a reviewed EF Core migration owned by the
-service that owns the affected `DbContext`.
+Every schema change is represented by a reviewed EF Core migration for the
+owning module's context. Generated migrations and snapshots live in the single
+`src\Pirloverflow.SaaS.Migrations` project, under module-specific directories.
 
 Rules:
 
-- Migration files live with the owning service's Infrastructure/Persistence
-  implementation; there is no centralized cross-service migrations project.
-- Each context uses its own migration history table in its owned schema.
+- Migrations references each owning Infrastructure project; Infrastructure
+  never references Migrations.
+- Each context uses its own history table in shared `dbo`:
+  `dbo.ChildrenEfMigrationsHistory` and `dbo.SantaClausEfMigrationsHistory`.
 - Generated migrations are checked into source control.
 - Use one migration per logical change with a descriptive name.
 - Do not use `EnsureCreated()` in application or production paths.
@@ -316,10 +329,9 @@ Rules:
   by an approved specification; do not seed invented business policy.
 - Data migrations must be deterministic, reviewable, and safe to retry.
 
-Local orchestration may run a dedicated migration resource before dependent
-services start. Azure deployments apply migrations through a dedicated
-deployment step, migration bundle, or one-shot migration worker. Normal request
-handling must not race to migrate the database.
+Local orchestration may run ordered migration commands before dependent
+modules start. Future deployment application is outside this feature; normal
+request handling must not race to migrate the database.
 
 Destructive migrations require an explicit data-preservation decision and a
 tested rollback or forward-recovery strategy.
@@ -328,21 +340,21 @@ tested rollback or forward-recovery strategy.
 
 ## DB-008 - State Changes and Published Messages Use a Transactional Outbox
 
-The exercise uses asynchronous Azure Service Bus communication. A service that
-changes durable state and publishes a message must not save the state and send
-the message as two unrelated operations.
+The application uses asynchronous Event Hubs and Azure Service Bus
+communication. A module that changes durable state and publishes a message
+must not save state and send the message as two unrelated operations.
 
-The owning service must:
+The owning module must:
 
 1. save the business state change;
 2. append the corresponding workflow/history record;
 3. write an outbox message;
-4. commit all three in one Azure SQL transaction;
+4. commit all three in one SQL Server transaction;
 5. publish the outbox message after commit;
 6. mark the outbox message as dispatched without deleting the audit evidence
    needed for the exercise.
 
-Do not use distributed transactions across Azure SQL and Azure Service Bus.
+Do not use distributed transactions across SQL Server and a broker.
 
 Delivery is at least once. Consumers therefore must be idempotent:
 
@@ -431,29 +443,19 @@ are explicitly approved and this memory is amended.
 
 ---
 
-## DB-012 - Configuration and Access Follow Aspire and Azure Practices
+## DB-012 - Configuration and Access Follow Aspire and Environment Boundaries
 
 Local development:
 
-- the .NET Aspire AppHost declares the SQL Server resource and service-owned
-  databases or connection references;
-- the AppHost orchestrates the pinned SQL Server container and migration
-  resources;
+- the file-based Aspire AppHost declares the SQL Server 2025 resource and
+  ordered central migration commands;
 - connection details flow through Aspire resource references and configuration,
   not hard-coded values;
-- local secrets use the supported developer secret store.
+- local secrets use an appropriate developer secret store.
 
-Azure:
-
-- Azure SQL connection details come from deployment configuration;
-- services use managed identity and Microsoft Entra authentication where
-  supported;
-- each service identity receives least-privilege access to its owned schema;
-- a runtime service identity does not receive schema-owner or migration
-  privileges;
-- migration credentials are separate from normal runtime credentials;
-- public database access is disabled when the approved deployment architecture
-  provides private connectivity.
+Any future deployment-specific identity, network or secret configuration must
+be approved separately; this memory does not prescribe an Azure SQL service or
+cloud deployment topology.
 
 Connection resiliency must use bounded EF Core/SqlClient retry behavior. Retries
 must not hide permanent configuration, authentication, authorization, schema,
@@ -466,13 +468,13 @@ or data errors.
 Unit tests for domain and application behavior remain infrastructure-free and
 use test doubles at persistence boundaries.
 
-Persistence tests run against a real SQL Server engine using the Aspire testing
-host or a pinned container image.
+Persistence tests run against SQL Server 2025 using the Aspire testing host or
+a pinned container image.
 
 Rules:
 
 - Do not use the EF Core InMemory provider to certify relational behavior.
-- Do not use SQLite to certify Azure SQL behavior.
+- Do not use SQLite to certify SQL Server behavior.
 - Test mappings, constraints, indexes, concurrency, transactions, migrations,
   outbox dispatch, inbox deduplication, and retry-safe handlers against SQL
   Server.
@@ -485,9 +487,8 @@ Rules:
 - CI provisions the same class of SQL Server dependency used by local Aspire
   orchestration.
 
-The local SQL Server version and Azure SQL compatibility level must be pinned and
-kept compatible; floating `latest` dependencies are not acceptable for
-repeatable demonstrations.
+The SQL Server 2025 image must be pinned; floating `latest` dependencies are
+not acceptable for repeatable demonstrations.
 
 ---
 
@@ -507,8 +508,8 @@ Therefore:
 - capture query timing through standard instrumentation;
 - define load targets in an approved feature before claiming scale.
 
-Azure SQL service tier and capacity are deployment decisions supported by
-measured demonstration needs, not invented production traffic.
+SQL Server capacity is decided from measured demonstration needs, not invented
+production traffic.
 
 ---
 
@@ -528,16 +529,17 @@ They must identify:
 - duplicate-processing expectations;
 - unresolved policy that must not be encoded.
 
-Specifications must not present Azure SQL, Aspire, or a distributed system as a
+Specifications must not present SQL Server, Aspire, or a distributed system as a
 business necessity. They are approved educational architecture constraints.
 
 ## Rules for `plan.md`
 
 A plan that touches persistence must:
 
-- name Azure SQL Database, local SQL Server through Aspire, and EF Core;
-- identify the owning service for every table and projection;
-- define the service's schema and `DbContext`;
+- name SQL Server 2025, local SQL Server through Aspire, and EF Core;
+- identify the owning module for every table and projection;
+- define the module's tables in `dbo` and its `DbContext`;
+- use the central migrations project and distinct context history tables;
 - keep domain and application logic persistence-ignorant;
 - define migration creation and application;
 - define the local Aspire resource and Azure configuration;
@@ -556,11 +558,11 @@ Expected persistence tasks, when applicable, include:
 
 ```markdown
 - [ ] Add the EF Core SQL Server provider using the repository package convention.
-- [ ] Create the owning service's DbContext and entity configurations.
-- [ ] Configure the service-owned database schema and migration history table.
+- [ ] Create the owning module's DbContext and entity configurations.
+- [ ] Configure module-owned tables in `dbo` and its context history table.
 - [ ] Generate and review the EF Core migration.
 - [ ] Add the Aspire SQL Server and migration resources.
-- [ ] Configure Azure SQL access through managed identity and least privilege.
+- [ ] Configure database access only for an explicitly approved runtime target.
 - [ ] Add transactional outbox and idempotent inbox processing.
 - [ ] Add unique constraints and concurrency handling for retry-safe behavior.
 - [ ] Add SQL Server integration tests for mappings, migrations, and constraints.
@@ -569,7 +571,7 @@ Expected persistence tasks, when applicable, include:
 - [ ] Verify that all test and demonstration records are synthetic.
 ```
 
-Do not generate tasks for an alternative database, a second ORM, cross-service
+Do not generate tasks for an alternative database, a second ORM, cross-module
 database access, or real child data.
 
 ---
@@ -580,10 +582,10 @@ Architecture and review guardrails should detect:
 
 - a database provider other than EF Core SQL Server;
 - a second ORM or direct ADO.NET repository;
-- business tables in a shared `dbo` schema instead of an owner-specific schema;
-- a shared cross-service `DbContext` or entity model;
-- one service reading or writing another service's schema;
-- foreign keys across service-owned schemas;
+- tables that violate module ownership within shared `dbo`;
+- a shared cross-module `DbContext` or entity model;
+- one module reading or writing another module's tables;
+- foreign keys that violate module ownership;
 - EF Core or SqlClient dependencies in Domain projects;
 - schema changes without an EF Core migration;
 - `EnsureCreated()` in a runtime path;
@@ -600,9 +602,9 @@ Expected failure report:
 ```text
 CRITICAL - Persistence architecture violation
 
-The proposed artifact introduces <violation>, but project memory requires
-Azure SQL Database with Entity Framework Core, service-owned schemas, preserved
-history, and retry-safe message processing.
+The proposed artifact introduces <violation>, but project memory requires SQL
+Server 2025 with Entity Framework Core, module-owned tables, preserved history,
+and retry-safe message processing.
 
 Violates:
 DB-<number> - <rule name>.
@@ -612,7 +614,8 @@ DB-<number> - <rule name>.
 
 # Relationship With Other Project Artifacts
 
-- The project README establishes Azure SQL, Azure Service Bus, Azure AI
+- The constitution establishes SQL Server 2025, Azure Event Hubs and Service
+  Bus, Azure AI
   Services, Microsoft Aspire, and the distributed educational narrative.
 - The Santa-as-a-Service problem definition establishes the fictional workflow,
   synthetic-data boundary, stable wish traceability, decision authority, and
@@ -620,8 +623,9 @@ DB-<number> - <rule name>.
 - Feature specifications define approved behavior and invariants.
 - Implementation plans decide service boundaries and concrete data models while
   remaining inside this memory's technology and ownership constraints.
-- If a future ratified constitution conflicts with this memory, the constitution
-  prevails and this file must be amended explicitly.
+- This memory and its historical notes remain subordinate to the current
+  constitution; conflicts must be corrected here rather than waived by a
+  feature plan.
 
 ---
 
@@ -630,8 +634,8 @@ DB-<number> - <rule name>.
 One relational platform, one owner for every record, and no lost history.
 
 ```text
-XmasDev2026 persists application state in Azure SQL through Entity Framework Core.
-Each service owns its schema and transactions.
+Pirloverflow.SaaS persists application state in SQL Server 2025 through Entity
+Framework Core. Each module owns its tables and transactions in shared `dbo`.
 Every letter and wish remains explainable across database changes and messages.
 Only synthetic fictional data enters the system.
 ```

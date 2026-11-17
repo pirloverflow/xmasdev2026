@@ -1,0 +1,59 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "Transitive",
+        "resolved": "10.0.8",
+        "contentHash": "daf62xHIrq8pnE709hgaZZN9tSam9TGGepWe1+bE6V3GEuVwJiMs6ib+38lfMCyAJAHiX0vapxBhsuMSV7U+cg=="
+      },
+      "Microsoft.Extensions.Logging": {
+        "type": "Transitive",
+        "resolved": "10.0.8",
+        "contentHash": "K60JhWC2hN/Gi7TP68tBxSzk5ACWOs7lkmPzsfA8Bcf/IXTajujt2ORMf9rSMk1bsng6Lv4Y3fuxp3bm1+15ug==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection": "10.0.8"
+        }
+      },
+      "NewId": {
+        "type": "Transitive",
+        "resolved": "4.0.1",
+        "contentHash": "jegBasNndmG21G3BmT51suFDCIz/sLN81j+IxmkZ4iWoaDi8LygeHiyNnYbXz5OQh9nCRJFIx1+PJrlYi1Gc9Q=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.4",
+        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
+      },
+      "OpenTelemetry.Api": {
+        "type": "Transitive",
+        "resolved": "1.15.3",
+        "contentHash": "fX+fkCysfPut+qCcT3bKqyX4QN9Saf4CgX8HLOHywEVD+Xr7sULtfuypITpoDysjx8R59dn/3mWhgimMH8cm/g=="
+      },
+      "pirloverflow.saas.children.contracts": {
+        "type": "Project"
+      },
+      "pirloverflow.saas.children.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Muflone": "[10.2.2, )"
+        }
+      },
+      "pirloverflow.saas.children.integrationevents": {
+        "type": "Project"
+      },
+      "Muflone": {
+        "type": "CentralTransitive",
+        "requested": "[10.2.2, )",
+        "resolved": "10.2.2",
+        "contentHash": "IGatNXEOjNGOeJ9UEntnEOkqR+0/JH8KTWYE4nLGQZYzTbM+l7hqHfFV6ZbucY5g3XT8wJjB6Rqpsy/zcNFUtQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging": "10.0.8",
+          "NewId": "4.0.1",
+          "Newtonsoft.Json": "13.0.4",
+          "OpenTelemetry.Api": "1.15.3"
+        }
+      }
+    }
+  }
+}
