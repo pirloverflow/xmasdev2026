@@ -16,16 +16,23 @@ Campi in camelCase, istanti UTC con sette cifre frazionarie e suffisso `Z`,
 UUID in formato `D`. Il formato temporale fisso rende deterministica
 la lunghezza dei metadati ai fini del limite di trasporto.
 
-## Envelope e trasporto
+## Contratto applicativo e trasporto CES
+
+Il JSON schema descrive il contratto applicativo nella colonna pubblica
+`PayloadJson`, non il body ricevuto direttamente da Event Hubs.
+SQL Server Change Event Streaming genera un proprio envelope CloudEvents
+intorno alla modifica della riga. Non esiste un publisher applicativo
+che possa sostituire tale envelope con il DTO.
 
 | Elemento | Valore/regola |
 |----------|---------------|
-| Topic | `children-letter-submitted-v1` |
-| Subscription locale di prova | `children-probe`, esistente prima del primo invio |
-| Subject | `children.letter-submitted.v1` |
-| ContentType | `application/json` |
-| MessageId | EventId; stabile fra retry e riconsegne |
-| CorrelationId AMQP | LetterId |
+| Event hub | `children-letter-submitted-v1`, namespace Azure reale Standard |
+| Consumer group di prova | `children-probe`, dedicato; non una subscription Service Bus |
+| Produttore tecnico | Motore Azure SQL Database tramite CES, non WebApi |
+| Sorgente pubblica | INSERT su `saas.dbo.ChildrenIntegrationEvents` |
+| Stream group | `children-letter-submitted-v1`, encoding JSON, partizionamento Table |
+| Protocollo SQL -> hub | Kafka/TLS, destination type `AzureEventHubs`, endpoint pubblico porta 9093 |
+| Envelope wire | CloudEvent `com.microsoft.SQL.CES.DML.V1`, operation `INS` |
 | eventId | UUID assegnato una sola volta |
 | type / schemaVersion | `children.letter-submitted.v1` / 1 |
 | occurredAt | SubmittedAt originale, invariato |
@@ -35,35 +42,67 @@ la lunghezza dei metadati ai fini del limite di trasporto.
 | data.childEmail | Recapito sintetico originariamente incluso nella letterina; nessun invio email |
 | data.originalText | Testo completo originale necessario alla lettura |
 
-Massimo 131072 byte per il corpo JSON UTF-8 completo. L'envelope viene
-serializzato una sola volta prima del commit e salvato senza modificarlo.
+Massimo 131072 byte per il JSON UTF-8 applicativo completo. L'envelope
+applicativo viene serializzato una sola volta prima del commit e salvato
+in `PayloadJson` senza modificarlo. Non e' il limite dell'envelope CES
+o del singolo segmento trasmesso.
 Nessun trimming, troncamento o riferimento a contenuto da recuperare
 tramite API/tabelle Children.
 
-Le application properties contengono solo trace context W3C validato:
-`traceparent` e, se presente, `tracestate`. Nessun header arbitrario,
-nome, email o testo in proprieta', Subject o diagnostica.
-Un retry conserva l'EventId e il corpo; il singolo tentativo di invio
-puo' generare uno span collegato al contesto originale persistito.
+TraceParent/TraceState della riga pubblica contengono soltanto contesto
+W3C validato e limitato; CES non promette di trasformarli automaticamente
+in application properties o span publisher. Nessun header arbitrario,
+nome, email o testo nei metadati diagnostici.
+
+### Decodifica del messaggio wire
+
+1. Verificare versione/type CES, database/schema/tabella sorgenti e
+   operation `INS`. UPD/DEL sulla tabella append-only sono un errore
+   tecnico esplicito, non una nuova letterina.
+2. Ricomporre eventuali segmenti per logicalid, segmentindex e finalsegment,
+   tollerando duplicati e ordine di arrivo diverso. Un gruppo incompleto
+   non produce un effetto applicativo e deve essere segnalato.
+3. Decodificare `data` secondo il formato JSON nativo CES documentato;
+   contiene `eventsource` ed `eventrow`. Nel formato documentato `data`
+   ed `eventrow.current` possono essere documenti JSON rappresentati come
+   stringhe: non deserializzare il body direttamente in ChildrenLetterSubmittedV1.
+4. Estrarre `PayloadJson` dalla riga corrente e validarlo con lo schema
+   applicativo; EventId/LetterId/RequestId devono coincidere con le
+   corrispondenti colonne pubbliche. Non cercare tali dati via query Children.
+
+L'`id` del CloudEvent identifica un messaggio di trasporto; `logicalid`
+raggruppa segmenti. Nessuno dei due sostituisce l'EventId applicativo.
+Il probe conserva la posizione iniziale per i test e puo' rileggere gli
+stessi offset; non implementa checkpoint o proiezioni SantaClaus.
+Il formato e i segmenti reali devono essere certificati da fixture CES,
+non da un envelope costruito e pubblicato a mano nel test end-to-end.
 
 ## Durabilita e consegna
 
-- Letterina, richiesta, evento e delivery Pending sono nello stesso commit SQL.
-- Soltanto dopo il commit il dispatcher puo' pubblicare il record evento.
-- L'ack del broker precede il marcatore Published. Un crash fra i due puo'
-  riconsegnare lo stesso evento: at-least-once, non exactly-once.
+- Letterina, richiesta ed evento sono nello stesso commit EF su Azure SQL.
+- CES deve essere configurato prima degli insert: non invia snapshot
+  delle righe gia' presenti quando viene abilitato.
+- Soltanto modifiche committate sono pubblicabili; rollback senza evento.
+- CES gestisce avanzamento e retry dal transaction log: at-least-once,
+  non exactly-once. Nessun lease o marcatore Published applicativo.
 - Un consumer identifica i duplicati tramite EventId e rende atomici
   registrazione dell'EventId ricevuto ed effetti sulla propria persistenza.
-- Il probe di test deve dimostrare due consegne dello stesso EventId ma
+- Il probe di test deve dimostrare due elaborazioni dello stesso EventId ma
   un solo effetto logico, senza creare un modulo SantaClaus.
 - Guasti di connessione/configurazione restano tecnici, sono visibili
   e non autorizzano rifiuto dei desideri o annullamento della letterina.
 
-Il broker non e' il registro storico. Un riavvio dell'emulatore non
-certifica la durabilita di un servizio gestito: i test di recupero outbox
-interrompono la connettivita prima dell'ack o mantengono lo stato broker.
-La perdita dei dati di un emulatore dopo un ack non equivale a una normale
-interruzione di consegna e non deve essere presentata come tale.
+Event Hubs non e' il registro storico: la retention e' finita.
+Monitorare log SQL trattenuto durante guasti CES, errori e ricezione probe;
+un consumer assente oltre retention richiede un backfill esplicito e non
+ha recupero automatico garantito. Non disabilitare CES o ricreare lo stream
+come tecnica di retry. La riga immutabile rimane il record applicativo;
+il recupero oltre retention non introduce qui un nuovo publisher.
+
+Il futuro worker di ricezione appartiene a SantaClaus e resta fuori scope,
+compresi consumer group di business, checkpoint, deduplicazione durevole,
+handler e proiezioni. Queste regole descrivono il confine che dovra'
+rispettare, non una sua implementazione.
 
 ## Compatibilita
 
@@ -73,7 +112,10 @@ significato o alla forma richiedono una nuova versione del contratto,
 senza reinterpretare eventi storici. Non includere interpretazioni AI,
 stati di produzione o decisioni di Babbo Natale.
 
-## Esempio sintetico
+## Esempio sintetico del PayloadJson applicativo
+
+Questo JSON e' il contenuto estratto dalla riga nel CloudEvent CES,
+non l'intero body wire Event Hubs.
 
 ```json
 {
@@ -92,3 +134,9 @@ stati di produzione o decisioni di Babbo Natale.
   }
 }
 ```
+
+## Riferimento wire
+
+Formato nativo, schema dati e segmentazione sono definiti da Microsoft:
+https://learn.microsoft.com/sql/relational-databases/track-changes/change-event-streaming/message-format?view=sql-server-ver17
+Il contratto non impone valori custom a id/type/source del CloudEvent CES.

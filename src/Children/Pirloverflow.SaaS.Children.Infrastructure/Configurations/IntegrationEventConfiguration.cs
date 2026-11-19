@@ -18,9 +18,8 @@ public sealed class IntegrationEventConfiguration : IEntityTypeConfiguration<Int
             .HasDefaultValue("children.letter-submitted.v1")
             .IsRequired();
         builder.Property(record => record.OccurredAtUtc).HasColumnType("datetimeoffset").IsRequired();
-        builder.Property(record => record.PayloadUtf8)
-            .HasColumnType("varbinary(max)")
-            .HasMaxLength(131072)
+        builder.Property(record => record.PayloadJson)
+            .HasColumnType("nvarchar(max)")
             .IsRequired();
         builder.Property(record => record.TraceParent).HasMaxLength(256);
         builder.Property(record => record.TraceState).HasMaxLength(512);

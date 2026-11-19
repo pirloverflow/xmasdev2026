@@ -288,6 +288,10 @@ della letterina, senza esporre il suo testo.
   stesso evento e' un fenomeno distinto, che ne preserva l'identita'.
 - La dimostrazione dell'evento usa un destinatario di prova: implementare
   SantaClaus, la lettura operativa e la produzione e' fuori ambito.
+  Chiarimento del maintainer del 2026-11-19: il futuro worker ricevente
+  appartiene al bounded context SantaClaus e non viene implementato,
+  ospitato o configurato da questa feature. Il meccanismo di propagazione
+  dal salvataggio e' definito nel piano aggiornato.
 - Sono fuori ambito interpretazione automatica dei desideri, modifiche
   e cancellazioni dopo l'invio, allegati e ulteriori fasi di consegna;
   nessuna di queste capacita e' richiesta per dimostrare l'invio iniziale.

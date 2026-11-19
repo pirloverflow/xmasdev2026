@@ -1,9 +1,10 @@
 # Quickstart: Children - Invio delle letterine
 
-Questa guida descrive la verifica dopo l'implementazione. Al momento del
-piano i progetti non sono ancora generati: i comandi applicativi richiedono
-il completamento delle successive attivita. Non avviano SantaClaus e non
-eseguono deployment Azure.
+Questa guida descrive la verifica dopo la revisione implementativa CES.
+I progetti esistono, ma il runtime corrente usa ancora il vecchio ambiente:
+eseguire prima le attivita CES di tasks.md. I comandi non avviano SantaClaus
+e non creano risorse Azure. Non sono stati eseguiti durante questa revisione
+documentale e non attestano un flusso CES gia' funzionante.
 
 Riferimenti: [piano](plan.md), [modello dati](data-model.md),
 [contratto HTTP](contracts/http-api.openapi.yaml),
@@ -12,10 +13,21 @@ Riferimenti: [piano](plan.md), [modello dati](data-model.md),
 ## Prerequisiti
 
 - SDK .NET 11.0.100, Aspire CLI 13.6.5 e PowerShell 7.
-- Docker Desktop o runtime compatibile con container Linux e risorse
-  sufficienti per SQL Server 2025, Service Bus emulator e il suo SQL 2022.
-- Accettazione delle licenze dei container da parte dell'operatore.
-  Nessuna sottoscrizione Azure necessaria per l'esecuzione locale.
+- Sottoscrizione e risorse Azure dedicate gia' predisposte: Azure SQL
+  Database, namespace Event Hubs Standard con hub `children-letter-submitted-v1`
+  e consumer group `children-probe`. Sono risorse a pagamento.
+- Identita' gestita del logical server Azure SQL con ruolo Event Hubs
+  Data Sender sul solo hub; identita' probe distinta con Data Receiver.
+  Configurazione CES con credential Managed Identity, endpoint pubblico
+  raggiungibile da Azure SQL via Kafka/TLS 9093.
+- Identita' privilegiata per migration/configurazione, distinta dal
+  principal WebApi con soli permessi applicativi. Nessuna credenziale
+  amministrativa o di invio broker negli host Web/WebApi.
+- Connection string `SqlServer` nel secret store/configurazione esterna
+  Aspire; configurazione hub/probe esterna alla repository. Per i test,
+  database e hub univoci per run, non risorse condivise con la demo.
+- SQL Server Linux ed Event Hubs emulator non sono sostituti validi
+  per la verifica CES. Non e' piu' un quickstart interamente locale.
 - Certificato HTTPS di sviluppo attendibile, se richiesto dal browser:
   `dotnet dev-certs https --trust`.
 - Solo dati sintetici, inclusi gli indirizzi email. Non usare dati reali.
@@ -47,13 +59,15 @@ che WebApi sia avviata.
 Le fixture Integration/EndToEnd devono usare uno snapshot temporaneo
 buildable dei sorgenti applicativi necessari, senza segreti o stato
 runtime, e un percorso AppHost distinto per esecuzione.
-Avviano Aspire con `--isolated`, volume SQL univoco e porte dinamiche,
+Avviano Aspire con `--isolated` e porte dinamiche,
 leggono gli endpoint da `aspire describe` e arrestano soltanto l'AppHost
 del proprio percorso. Non condividono un'istanza con altri utenti.
-Test di architettura e dominio non avviano container.
+Verificano identita' e ownership di database/hub della run prima di test
+di guasto. Non cancellano risorse preesistenti o condivise.
+Test di architettura e dominio non richiedono Azure.
 
 Esito atteso: test su dominio Muflone, riferimenti, HTTP, transazione,
-concorrenza, outbox, contratto evento e browser interattivo tutti riusciti.
+concorrenza, CES reale, contratto evento e browser interattivo tutti riusciti.
 Un servizio o una dipendenza indisponibile fa fallire esplicitamente
 il relativo test, non viene convertito in skip o successo.
 
@@ -71,9 +85,11 @@ aspire wait children-web --apphost $appHost --timeout 180 --non-interactive
 aspire describe --apphost $appHost --format Json --non-interactive
 ```
 
-Atteso: SQL applicativo 2025, SQL 2022 soltanto sotto l'emulatore,
-migrazione conclusa con successo, host pronti. Subscription `children-probe`
-presente prima del primo invio. Nessuna risorsa SantaClaus.
+Atteso: riferimento ad Azure SQL reale, migration e configurazione CES
+concluse con successo prima dell'invio, host pronti. Nessun container SQL,
+Service Bus o worker. Consumer group `children-probe` presente prima del
+primo invio; avviare il probe tramite la fixture di integrazione, che
+registra gli offset iniziali. Nessuna risorsa SantaClaus.
 Aprire l'URL di `children-web` mostrato da Aspire, percorso `/letterina`.
 
 ## Percorso utente
@@ -125,26 +141,39 @@ nel contenuto e conflitto con dati diversi associati alla stessa chiave.
 
 Provare anche chiave assente/non UUID (400), Content-Type non supportato
 (415) e payload oltre il limite (413). Nei test del limite usare la
-dimensione serializzata dell'evento, non il numero di caratteri:
+dimensione serializzata dell'evento applicativo, non il numero di caratteri:
 131072 byte accettati, 131073 rifiutati, con casi Unicode/escaping.
 Nessun errore deve restituire payload originali, dettagli SQL o segreti.
 
-## Durabilita, broker e diagnostica
+## Durabilita, CES e diagnostica
+
+La pipeline deve verificare, prima di aprire l'invio:
+recovery FULL, credential/permessi, stream group JSON con destination type
+`AzureEventHubs` e iscrizione della sola `dbo.ChildrenIntegrationEvents`.
+Configurare idempotentemente tramite EF Core nella pipeline, non tramite
+script SQL copiati ed eseguiti manualmente. CES non cattura insert antecedenti
+all'abilitazione; un setup fallito deve essere visibile e bloccare l'invio.
 
 | Scenario | Risultato da verificare |
 |----------|------------------------|
 | Riavvio dopo conferma | Retry restituisce stessa letterina e stesso istante |
 | Interruzione prima del commit | Nessuna letterina/evento; errore esplicito |
 | Commit con risposta persa | Retry recupera il risultato originale |
-| Collegamento al broker interrotto prima dell'ack | Invio confermato, outbox pendente; ripristino consegna senza nuovo invio |
-| Crash dispatcher dopo ack ma prima del marcatore | Possibile doppia consegna dello stesso EventId; un solo effetto nel probe |
-| Lease scaduto dopo crash | Nuovo dispatcher recupera il lavoro senza riscrivere l'evento |
-| Guasto permanente di configurazione | Stato diagnostico degradato/Blocked, evento conservato e recuperabile |
+| Accesso SQL -> Event Hubs interrotto dalla fixture dedicata | Commit confermato, errore CES/log trattenuto; ripristino consegna senza nuovo invio |
+| Replay dal medesimo offset Event Hubs | Stesso EventId applicativo, due elaborazioni e un solo effetto nel probe |
+| Riavvio WebApi dopo commit, prima della ricezione | CES prosegue indipendentemente dal processo WebApi |
+| Evento CES segmentato | Ricomposizione senza troncamento, un solo contratto applicativo |
+| CES assente o disabilitato | Readiness negativa e nessun nuovo invio accettato |
+| Guasto di consegna su CES gia' configurato | Diagnostica degradata; monitorare crescita log, senza marcatore Published inventato |
 | Migrazione fallita | WebApi non pronta e nessuna falsa conferma |
 
-Il probe esiste soltanto come supporto di test/demo e non implementa lettura
-operativa o produzione. I test confrontano il payload con lo schema e
-verificano che tutte le tabelle applicative siano in `dbo` del database 2025.
+Il probe esiste soltanto come supporto di test/demo e non implementa il
+worker SantaClaus, lettura operativa o produzione. I test ricevono un vero
+CloudEvent CES, decodificano data/eventrow.current/PayloadJson e confrontano
+il contratto applicativo con lo schema. Verificano tre righe correlate
+in `dbo`, nessuna ChildrenOutboxDeliveries e nessun evento su rollback.
+Verificare Unicode/escaping, payload oltre 65536 byte e ai limiti 128 KiB;
+non basta inviare manualmente un JSON all'hub.
 
 Per seguire gli invii:
 
@@ -158,10 +187,15 @@ l'interruzione controllata usando identificatori e telemetria, senza codice
 o testo della letterina. Nome/email/testo non compaiono nei log, span o
 label delle metriche.
 
-Non cancellare volumi o ricreare l'emulatore per simulare una semplice
-indisponibilita: un reset del broker dopo l'ack non prova il recupero
-della consegna. Per i guasti usare le fixture con connettivita interrotta
-e stato conservato.
+Completare i log/traces Aspire con diagnostica CES ed errori del motore
+Azure SQL e ricezione probe: la pubblicazione non genera uno span WebApi.
+Non disabilitare CES, eliminare stream group o cancellare log per simulare
+un guasto. Interrompere soltanto l'autorizzazione sul namespace/hub di test
+dedicato, registrare e ripristinare il grant originale nel cleanup anche
+in caso di fallimento; rispettare i tempi di propagazione RBAC.
+Monitorare capacita del log e interrompere esplicitamente il test prima
+di esaurirla. Non promettere recupero automatico oltre la retention
+Event Hubs: il backfill e' una procedura distinta.
 
 ## Arresto
 
@@ -170,5 +204,7 @@ aspire stop --apphost $appHost --non-interactive
 ```
 
 Arrestare soltanto l'istanza avviata da questa guida. Non usare `--all`,
-`--force` o cancellazioni dei volumi. Le fixture eliminano soltanto
-snapshot e risorse temporanee da loro create e identificate univocamente.
+`--force` o cancellazioni di dati. Lo stop Aspire non elimina Azure SQL
+o Event Hubs e non ferma la relativa fatturazione. Le fixture eliminano
+soltanto snapshot propri e ripristinano i permessi di test; la gestione
+del ciclo di vita delle risorse cloud resta all'operatore.

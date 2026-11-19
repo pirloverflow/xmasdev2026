@@ -1,5 +1,48 @@
 # Tasks: Children - Invio delle letterine
 
+## Revisione esecutiva CES - 2026-11-19
+
+**Autorita'**: il piano e le decisioni RD-009-RD-012 aggiornati prevalgono
+sul precedente elenco riportato sotto come storico.
+T001-T032 mantengono lo stato completato del lavoro originario, ma non
+certificano il nuovo flusso. **T033-T058 sono sostituiti integralmente da
+T059-T070 e non devono essere eseguiti secondo le vecchie descrizioni**,
+incluse le vecchie dipendenze ed esempi paralleli. Non implementare
+publisher Service Bus, dispatcher/lease outbox o worker SantaClaus.
+
+Le seguenti sono le sole checkbox aperte esecutive della revisione.
+Prima scrivere i test mirati e verificarne il fallimento significativo;
+non dichiarare conclusa l'integrazione usando soltanto mock o emulatori.
+
+- [ ] T059 Verificare i prerequisiti RD-009/RD-010 in `specs\001-children-letter-submission\quickstart.md`: Azure SQL Database ed Event Hubs Standard reali dedicati alla run e gia' predisposti, endpoint pubblico, managed identity SQL con Data Sender e probe con Data Receiver, principal migration distinto dal runtime, segreti esterni e ownership risorse. Fallire esplicitamente se mancanti; nessun provisioning automatico o fallback locale.
+- [X] T060 Aggiornare le dipendenze in `src\Directory.Packages.props` e nei `.csproj` interessati: rimuovere Azure.Messaging.ServiceBus e integrazioni hosting Azure.ServiceBus/Azure.Sql se inutilizzate; aggiungere Azure.Messaging.EventHubs 5.12.2 solo a IntegrationTests/probe. In `tests\Children\Pirloverflow.SaaS.Children.UnitTests\Architecture\ProjectReferencesTests.cs` verificare assenza di producer/dispatcher/worker, indipendenza dei contratti e invariati confini Children/SantaClaus.
+- [X] T061 Adeguare `src\Children\Pirloverflow.SaaS.Children.Application\Abstractions\ISubmissionStore.cs`, `SubmitLetter\SubmitLetterHandler.cs` e `src\Children\Pirloverflow.SaaS.Children.Infrastructure\Persistence\EfSubmissionStore.cs` al commit di tre righe (letterina, richiesta, evento), senza delivery Pending; conservare idempotenza, confronto ordinale, conflitto, esito ignoto e limite applicativo 131072 byte. Aggiornare i test unitari/integrativi esistenti, inclusi quelli di rollback e richieste concorrenti.
+- [ ] T062 Aggiornare `src\Children\Pirloverflow.SaaS.Children.Infrastructure\Persistence\IntegrationEventRecord.cs`, `Configurations\IntegrationEventConfiguration.cs` e `ChildrenDbContext.cs` per PayloadJson nvarchar(max), mai tipo SQL json; rimuovere tipi/configurazione/DbSet OutboxDelivery. Generare una nuova migration e snapshot nel progetto `src\Pirloverflow.SaaS.Migrations`, senza riscrivere la baseline: round-trip UTF-8 senza cambi di contenuto/ID e cutover bloccato in presenza di storico da trasferire, come RD-011. Non cancellare eventi o delivery pendenti per far riuscire il cutover.
+- [ ] T063 Configurare e verificare CES nella pipeline EF di `src\Pirloverflow.SaaS.Migrations` e nel controllo readiness `src\Children\Pirloverflow.SaaS.Children.WebApi`: recovery FULL, master key protetta, credential Managed Identity, stream group JSON con destination type AzureEventHubs, endpoint pubblico :9093, max_message_size_kb=256, partition scheme Table, sola dbo.ChildrenIntegrationEvents iscritta prima degli insert. Configurazione idempotente tramite API EF, principal privilegiato separato e nessun SQL/segreto manuale nei sorgenti. CES assente blocca l'invio; un guasto di consegna temporaneo con CES configurato non equivale a schema mancante.
+- [ ] T064 Aggiornare `src\Pirloverflow.SaaS.AppHost\apphost.cs` per referenziare la connessione Azure SQL esterna SqlServer; rimuovere RunAsContainer, Service Bus emulator, topic/subscription e connessione broker WebApi. Conservare host Web/WebApi, service discovery HTTP e attesa della pipeline migration/configurazione. Non aggiungere host di pubblicazione o ricezione; worker SantaClaus fuori scope.
+- [ ] T065 Completare in `tests\Children\Pirloverflow.SaaS.Children.UnitTests`, `IntegrationTests` ed `EndToEndTests` i casi US2 gia' previsti: validazione/Problem Details, 400/409/413/415/503/500, concorrenza, rollback, commit ambiguo, retry e sessionStorage dopo refresh; nuovo invio distinto. Misurare i 131072/131073 byte del solo JSON applicativo, con Unicode/escaping. Correggere solo il percorso della feature, senza aggiungere endpoint pubblici di fault injection.
+- [ ] T066 Adeguare `tests\Children\Shared\AspireFixture.cs` e `AspireCli.cs` alle risorse Azure dedicate e preesistenti, snapshot senza segreti, istanza AppHost propria, timeout, readiness e cleanup dei soli elementi posseduti. Implementare `tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\Messaging\LetterSubmittedProbe.cs` sul consumer group children-probe: ricezione CES JSON reale, reassembly logicalid/segmentindex/finalsegment anche fuori ordine/duplicato, errore su incompleti o sorgente/operazione/schema non validi, estrazione PayloadJson e deduplica EventId test-side senza dati Children o stato SantaClaus.
+- [ ] T067 Verificare US3 con `tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\ChangeEventStreamingTests.cs`: commit -> CES -> hub reale, nessun evento su rollback, tre righe e un evento logico per retry, contenuto originale/identificatori/correlazione invariati, payload oltre 65536 byte e al limite 128 KiB senza troncamento. Coprire segmentazione col parser di test e certificare formato wire/decodifica con almeno una cattura CES reale. Non pubblicare manualmente un JSON all'hub come sostituto del percorso SQL.
+- [ ] T068 Verificare recupero CES in `tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\ChangeEventStreamingRecoveryTests.cs`: interrompere/ripristinare esclusivamente il grant SQL -> hub della fixture dedicata, aspettando propagazione RBAC e ripristinandolo anche su fallimento; commit durante guasto, ripresa senza nuovo POST e riavvio WebApi prima della ricezione. Monitorare spazio log e timeout senza disabilitare CES o ricreare stream. Replay dal medesimo offset prova due elaborazioni/un effetto probe; documentare retention finita, senza certificare l'idempotenza del futuro worker.
+- [ ] T069 Completare US4 nei file `Application\Diagnostics\SubmissionDiagnostics.cs`, `Infrastructure\Diagnostics\DeliveryDiagnostics.cs` e `tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\SubmissionDiagnosticsTests.cs`: distinguere ricezione HTTP, commit, diagnostica CES e ricezione probe mediante RequestId/LetterId/EventId; niente span publisher inventati, stato Published/Blocked applicativo, payload, dati utente o segreti nei log. Aggiornare la guida del presentatore in `specs\001-children-letter-submission\quickstart.md`.
+- [ ] T070 Allineare `.github\workflows\children-validation.yml`, `README.md` e `specs\001-children-letter-submission\quickstart.md` ai prerequisiti Azure, senza container Linux come prova CES o credenziali nei sorgenti. Eseguire build/format e i tre progetti di test su risorse dedicate, documentare SC-001-SC-008 e gli esiti reali; infrastruttura indisponibile fallisce, non diventa skip/successo. Arrestare solo l'AppHost proprio, non eliminare risorse Azure preesistenti; segnalare che lo stop non interrompe la fatturazione.
+
+**Dipendenze**: T059 -> T063/T066; T060 -> T061/T066;
+T061 -> T062 -> T063 -> T064; T061/T064 -> T065;
+T064/T066 -> T067 -> T068; T065/T068 -> T069 -> T070.
+T060 e T059 sono indipendenti. Non parallelizzare modifiche agli stessi file.
+Il cutover e la configurazione CES precedono sempre l'apertura degli invii.
+
+**Tracciabilita'**: US1/FR-001-FR-004 -> T061-T064/T067;
+US2/FR-005/FR-010-FR-012/FR-015 -> T065;
+US3/FR-006-FR-009 -> T066-T068;
+US4/FR-013-FR-014 -> T069; SC-001-SC-008 -> T070.
+Nessun task crea progetti, checkpoint o handler nel bounded context SantaClaus.
+
+---
+
+## Storico del piano precedente - non esecutivo
+
 **Input**: `specs\001-children-letter-submission\` - spec.md, plan.md, research.md, data-model.md, contracts e quickstart.md.
 **Prerequisiti**: `.specify\memory\constitution.md` e `.specify\memory\domain\children-domain-carrier.md`; decisioni RD-001-RD-008 del piano.
 **Tests**: Inclusi per le verifiche esplicitamente richieste dal carrier richiamato nella spec e dettagliate nel piano. Scrivere i test di ciascuna storia prima della relativa implementazione e verificarne il fallimento significativo, non soltanto un errore di compilazione.

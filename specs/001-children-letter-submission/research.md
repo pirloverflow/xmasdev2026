@@ -1,7 +1,12 @@
 # Research: Children - Invio delle letterine
 
-**Date**: 2026-11-10
+**Date**: 2026-11-19
 **Status**: Complete - decisioni risolte; runtime distribuito da verificare in implementazione
+
+**Revisione CES**: RD-009-RD-012 sono le decisioni correnti per ambiente,
+pubblicazione, formato wire e verifica. Sostituiscono le parti incompatibili
+di RD-002, RD-004, RD-005, RD-007 e RD-008. Le verifiche storiche di libreria
+non dimostrano l'esecuzione di CES o delle nuove risorse Azure.
 
 ## RD-001 - Muflone e compatibilita .NET 11
 
@@ -40,7 +45,7 @@ concetti di stream/versioni non necessari al caso d'uso.
 - https://github.com/CQRS-Muflone/Muflone/blob/af6b5acd9a8b2c5981bac125f0be9f344272d061/src/Muflone/Core/AggregateRoot.cs
 - https://github.com/CQRS-Muflone/Muflone/blob/af6b5acd9a8b2c5981bac125f0be9f344272d061/src/Muflone/Persistence/IRepository.cs
 
-## RD-002 - Azure SQL, SQL 2025 e isolamento dell'emulatore
+## RD-002 - Azure SQL, SQL 2025 e isolamento dell'emulatore (superata da RD-009)
 
 **Decision**: Aspire.Hosting.Azure.Sql 13.6.5,
 `AddAzureSqlServer("sql").RunAsContainer(...)`, immagine SQL applicativa
@@ -99,8 +104,9 @@ Nessuna conversione dell'AppHost o migrazione ad API Project v2.
 ## RD-004 - Idempotenza e stato persistito
 
 **Decision**: `Idempotency-Key` UUID distingue la richiesta volontaria.
-Un unico commit EF salva stato letterina, chiave richiesta, evento e
-metadati di consegna. L'unicita SQL risolve la concorrenza.
+Un unico commit EF salva stato letterina, chiave richiesta ed evento.
+Con la revisione CES non si salvano metadati di consegna applicativi.
+L'unicita SQL risolve la concorrenza.
 Stessa chiave e stessi dati restituiscono l'esito originale; stessa chiave
 con dati diversi produce 409; chiavi diverse producono nuove letterine.
 
@@ -114,7 +120,7 @@ possibile il risultato rimane esplicitamente ignoto. Un singolo
 deduplicare per contenuto impedisce gli invii volontari identici;
 ritentare un POST con una chiave nuova puo' duplicare una letterina.
 
-## RD-005 - Outbox ed eventi immutabili
+## RD-005 - Outbox ed eventi immutabili (trasporto superato da RD-010)
 
 **Decision**: record evento append-only separato dalla riga di consegna
 mutabile, dispatcher nel processo WebApi, lease concorrente e invio
@@ -150,16 +156,17 @@ https://learn.microsoft.com/en-us/aspnet/core/blazor/components/render-modes?vie
 ## RD-007 - Dimensione dei messaggi
 
 **Decision**: massimo 131072 byte (128 KiB) per il JSON UTF-8 dell'intero
-envelope evento; serializzare prima del commit e conservare proprio quella
-rappresentazione. HTTP 413 se eccedente, senza registrazione o evento.
+envelope applicativo; serializzare prima del commit e conservare proprio
+quella rappresentazione. HTTP 413 se eccedente, senza registrazione o evento.
+RD-011 distingue questo limite dalla dimensione del CloudEvent CES esterno.
 
 **Approval**: il maintainer ha approvato il limite tecnico di 128 KiB
 con errore esplicito prima della registrazione.
 
-**Rationale**: margine rispetto ai 256 KiB del trasporto Standard/emulatore.
-MessageId, CorrelationId, Subject, ContentType e trace context restano
-piccoli e limitati; non copiare header arbitrari o dati utente nelle
-application properties. Si misurano byte serializzati, non caratteri.
+**Rationale**: il limite approvato viene conservato nel cambio di trasporto,
+non e' una quota Event Hubs o CES. Si misurano byte serializzati,
+non caratteri. Envelope CES, schema riga, escaping e segmentazione
+richiedono una verifica separata, descritta in RD-011.
 
 **Alternatives considered**: troncamento perde il testo; accettare eventi
 irrecapitabili impedisce il progresso; claim-check verso i dati Children
@@ -168,7 +175,8 @@ viola l'isolamento del consumer.
 ## RD-008 - Test e osservabilita
 
 **Decision**: xUnit v2 con Microsoft.Playwright, senza adapter specifico;
-integrazione con SQL reale, broker emulato e probe idempotente.
+integrazione con SQL reale e probe idempotente. Il precedente broker
+emulato e' sostituito dalle dipendenze reali di RD-009/RD-012.
 End-to-end usa Aspire CLI e URL da `aspire describe`.
 
 **Rationale**: la documentazione esclude `DistributedApplicationTestingBuilder`
@@ -192,8 +200,8 @@ le dipendenze effettivamente necessarie a ciascun progetto.
 |------------|----------|
 | Muflone | 10.2.2 |
 | Microsoft.EntityFrameworkCore.SqlServer / Design / dotnet-ef | 11.0.0 |
-| Azure.Messaging.ServiceBus | 7.21.0 |
-| Aspire.Hosting.Azure.Sql / Aspire.Hosting.Azure.ServiceBus; AppHost SDK | 13.6.5 |
+| Azure.Messaging.EventHubs (solo test/probe) | 5.12.2 |
+| AppHost SDK | 13.6.5 |
 | Microsoft.Extensions.ServiceDiscovery / Microsoft.Extensions.Http.Resilience | 10.11.0 |
 | OpenTelemetry.Extensions.Hosting / OpenTelemetry.Exporter.OpenTelemetryProtocol / OpenTelemetry.Instrumentation.Runtime | 1.20.1 |
 | OpenTelemetry.Instrumentation.AspNetCore / OpenTelemetry.Instrumentation.Http | 1.20.2 |
@@ -205,13 +213,143 @@ le dipendenze effettivamente necessarie a ciascun progetto.
 Design e runner di test sono dipendenze private di sviluppo. Le versioni
 ServiceDefaults/test sono pubblicate; il restore completo dei futuri
 progetti resta una verifica implementativa. Lo spike ha verificato
-in esecuzione il sottoinsieme Muflone/EF/ServiceBus.
+in esecuzione il sottoinsieme storico Muflone/EF/ServiceBus, non il nuovo
+SDK Event Hubs. La versione Event Hubs e' stata verificata nell'indice NuGet;
+restore, build e round-trip restano attivita implementative. Le integrazioni
+hosting Azure.Sql/Azure.ServiceBus non sono necessarie con risorse esterne
+referenziate tramite connection string; rimuoverle se non hanno altri usi.
 Fonte per ciascuna versione: indice
 `https://api.nuget.org/v3-flatcontainer/<package-id-minuscolo>/index.json`
 e relativo nuspec versionato.
 
+## RD-009 - Ambiente CES approvato
+
+**Decision**: Azure SQL Database ed Azure Event Hubs Standard reali,
+gia' predisposti. Il maintainer ha scelto `azure-sql` dopo il chiarimento
+sull'assenza di supporto CES su SQL Server 2025 Linux.
+Si tratta della decisione architetturale esplicita di ambiente ammessa
+da DB-001: la baseline SQL Server 2025 locale e il container standard
+DB-009 sono sostituiti per questa feature, non per l'intero repository.
+Provider EF SqlServer 11.0.0, `ChildrenDbContext`, dbo e migrazioni
+centralizzate rimangono invariati.
+
+**Rationale**: CES e' in preview, non supporta SQL Server Linux e usa
+solo endpoint pubblici Event Hubs. Il precedente percorso tutto locale
+non puo' verificare il requisito, neppure sostituendo soltanto il broker.
+La demo richiede sottoscrizione, permessi, connettivita e costi Azure.
+
+**Alternatives considered**: SQL Server 2025 Windows + Event Hubs reale,
+proposto ma non scelto; container Linux, Event Hubs emulator e CDC/custom
+publisher non soddisfano il percorso richiesto. Non sostituire CES con
+un dispatcher se il servizio non e' raggiungibile.
+
+## RD-010 - Pubblicazione nativa dal commit SQL
+
+**Decision**: registrare letterina, richiesta idempotente e riga pubblica
+`ChildrenIntegrationEvents` in una sola transazione EF; iscrivere solo
+quest'ultima tabella a CES. L'INSERT committato scatena la pubblicazione
+su Event Hubs. Nessuna tabella `ChildrenOutboxDeliveries`, lease,
+`BackgroundService`, SDK producer nella WebApi o trigger SQL custom.
+
+**Rationale**: mantenere una riga di integrazione append-only evita che
+il contratto tra bounded context coincida con tutte le tabelle private.
+Non e' un dispatcher outbox: CES legge il transaction log e gestisce
+invio/avanzamento at-least-once. L'evento conserva EventId applicativo
+e payload autonomo; SantaClaus non deve leggere Children.
+
+Configurare CES prima del primo invio: non esegue snapshot degli insert
+precedenti. Migrazioni e configurazione passano dalla pipeline EF, con
+identita' privilegiata distinta da quella runtime. Verificare recovery FULL,
+master key, credential Managed Identity e ruolo Event Hubs Data Sender
+dell'identita' SQL sul solo hub. Stream group con `destination_type=AzureEventHubs`,
+encoding `JSON`, `max_message_size_kb=256`, partition scheme `Table`.
+Non usare i destination type SQL Server/MI o AMQP deprecato.
+
+Azure SQL non richiede `PREVIEW_FEATURES=ON`, diversamente da SQL Server
+2025. Parametri di ambiente e password master key provengono dal secret
+store; non sono inseriti nelle migration versionate. La pipeline verifica
+configurazioni esistenti senza disabilitare/ricreare lo stream a ogni avvio.
+
+**Alternatives considered**: streaming di tutte le tabelle espone dettagli
+privati e genera piu' eventi per invio; streaming della sola letterina
+accoppia lo schema dell'aggregate al consumer; transformer aggiuntivo o
+publisher WebApi duplica la responsabilita' affidata a CES.
+
+## RD-011 - CloudEvent CES e contratto applicativo
+
+**Decision**: conservare il JSON applicativo originale in `PayloadJson`
+`nvarchar(max)`, non nel tipo SQL `json` (colonna ignorata da CES).
+Il JSON schema esistente descrive il payload applicativo, non il messaggio
+wire CES. Il messaggio Event Hubs e' un CloudEvent nativo
+`com.microsoft.SQL.CES.DML.V1`: il consumer decodifica `data`, poi
+`eventrow.current`, quindi `PayloadJson`. Il trasporto non puo' essere
+configurato per emettere direttamente il vecchio body Service Bus.
+
+**Rationale**: l'envelope esterno e' prodotto dal motore, non da Children.
+`id`, `logicalid` e offset non sostituiscono EventId. Consegna almeno una
+volta, possibili segmenti identificati da logicalid/segmentindex/finalsegment.
+Il probe deve gestire segmenti fuori ordine/duplicati e segnalare gruppi
+incompleti; non interpretarli come eventi applicativi distinti.
+
+Il limite 128 KiB si applica al JSON applicativo prima del commit.
+Verificare anche la dimensione delle colonne, inferiore al limite CES
+di 1 MiB per colonna: CES tronca valori eccedenti senza errore.
+In `nvarchar`, 128 KiB UTF-8 danno al massimo 256 KiB UTF-16 per il
+documento, sotto tale soglia. Configurare il limite LOB `max text repl size`
+se applicabile all'ambiente; verificare esplicitamente con un INSERT
+oltre 65536 byte sulla piattaforma Azure SQL scelta. Nessun fallback
+che accetti un valore troncato o riduca il limite approvato.
+
+Le migration preservano contenuto e identificatori esistenti convertendo
+PayloadUtf8 in PayloadJson senza normalizzare/riscrivere il JSON; validare
+il round-trip UTF-8 e fermare la migrazione in caso di divergenza.
+Non eliminare eventi pendenti durante il cutover: CES non li cattura
+retroattivamente. La migrazione verifica l'assenza di storico da trasferire;
+se presente, il cutover resta bloccato fino a una procedura esplicita di
+backfill verificata, senza cancellazione o reinserimento degli eventi.
+
+**Alternatives considered**: considerare il CES CloudEvent identico al
+DTO applicativo rompe il parsing; presumere un unico messaggio ignora
+escaping e segmentazione; aumentare il limite business non e' richiesto.
+
+## RD-012 - Verifica e gestione operativa, senza worker SantaClaus
+
+**Decision**: probe test-side tramite Azure.Messaging.EventHubs 5.12.2,
+consumer group dedicato `children-probe`, soltanto permessi di ricezione.
+Nessun servizio worker o checkpoint store di business. Il futuro worker
+e le sue proiezioni appartengono esclusivamente a SantaClaus, fuori scope.
+
+Verificare il percorso EF -> CES -> hub su risorse dedicate alla run.
+Provocare un'interruzione controllata del solo accesso SQL -> hub della
+fixture, poi ripristinarlo senza disabilitare CES o ricreare lo stream.
+Il commit resta confermabile durante l'interruzione, finche' SQL dispone
+di spazio; il recupero non richiede un nuovo POST.
+
+**Rationale**: CES trattiene il log non ancora consegnato, che puo'
+crescere fino a esaurire lo spazio. Monitorare DMVs CES/errori, utilizzo
+log e ricezione probe, separando commit da consegna osservata.
+Nessun marcatore Published inventato nella WebApi.
+La retention Event Hubs e' finita: verificarne l'adeguatezza al test;
+un consumer spento oltre retention non ha recupero automatico garantito.
+Replay dal medesimo offset prova che il probe deduplica per EventId.
+Un singolo consumer non certifica l'idempotenza del futuro worker.
+
+**Alternatives considered**: mock ed emulatori sono utili nei test unitari
+ma non provano CES; avviare SantaClaus estende lo scope; resettare il broker
+o cancellare log non simula un'interruzione senza perdita.
+
+## Fonti CES verificate il 2026-11-19
+
+- https://learn.microsoft.com/sql/relational-databases/track-changes/change-event-streaming/overview?view=sql-server-ver17
+- https://learn.microsoft.com/sql/relational-databases/track-changes/change-event-streaming/configure?view=sql-server-ver17
+- https://learn.microsoft.com/sql/relational-databases/track-changes/change-event-streaming/message-format?view=sql-server-ver17
+- https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sys-sp-create-event-stream-group-transact-sql?view=sql-server-ver17
+- https://api.nuget.org/v3-flatcontainer/azure.messaging.eventhubs/index.json
+
 ## Stato finale
 
 Scelte risolte; nessuna nuova policy di ammissibilita, numero di desideri
-o produzione. Eccezione SQL emulatore e limite di trasporto approvati.
-Non sono stati avviati container o risorse cloud durante la pianificazione.
+o produzione. Ambiente Azure SQL scelto esplicitamente; limite applicativo
+invariato. CES rimane preview e il round-trip reale e' una verifica
+implementativa obbligatoria. Nessuna risorsa cloud avviata o modificata
+durante la pianificazione.

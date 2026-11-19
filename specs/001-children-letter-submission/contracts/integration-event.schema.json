@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ChildrenLetterSubmittedV1",
-  "description": "Evento indipendente dalle implementazioni dei moduli. Solo dati sintetici.",
+  "description": "Contratto applicativo indipendente dai moduli, salvato in PayloadJson ed estratto dal CloudEvent CES su Event Hubs. Non descrive l'envelope wire CES. Solo dati sintetici.",
   "type": "object",
   "additionalProperties": false,
   "required": [

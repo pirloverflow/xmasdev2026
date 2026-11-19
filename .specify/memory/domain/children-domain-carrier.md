@@ -18,6 +18,10 @@ contratti e infrastruttura. Tutti i nuovi progetti usano .NET 11
   orchestrazione nell'AppHost Aspire esistente.
 - Chiarimento del maintainer: Blazor chiama via HTTP gli endpoint della Web API;
   entrambi i progetti appartengono a `Children`.
+- Revisione del maintainer del 2026-11-19: il commit della letterina propaga
+  l'evento tramite SQL Change Event Streaming verso Azure Event Hubs.
+  Ambiente scelto esplicitamente: Azure SQL Database reale; motivazione
+  e limiti in `specs\001-children-letter-submission\research.md`, RD-009-RD-012.
 - `.specify\memory\constitution.md`: ownership dei moduli, integrazione a eventi,
   SQL Server 2025, EF Core e isolamento della persistenza.
 - `.specify\assessments\santa-as-a-service\problem.md`: scenario educativo
@@ -27,7 +31,8 @@ contratti e infrastruttura. Tutti i nuovi progetti usano .NET 11
 - `Pirloverflow.SaaS.slnx`: solution esistente nella quale registrare i progetti.
 
 La costituzione corrente prevale sulle precedenti memorie di architettura e
-database: usare il prefisso `Pirloverflow.SaaS`, SQL Server 2025 e lo schema
+database: usare il prefisso `Pirloverflow.SaaS`, la baseline SQL Server 2025
+con l'eccezione di ambiente Azure SQL approvata in RD-009, e lo schema
 condiviso `dbo`, non introdurre uno schema dedicato a Children.
 La data di ratifica nella costituzione e' ancora da completare; questo
 documento non la modifica.
@@ -143,7 +148,8 @@ un errore esplicito quando l'invio fallisce, senza simulare un successo.
 
 ## Persistenza e integrazione
 
-Children usa SQL Server 2025 tramite EF Core e il provider
+Children usa la baseline SQL Server 2025 con l'ambiente Azure SQL Database
+approvato in RD-009, tramite EF Core e il provider
 `Microsoft.EntityFrameworkCore.SqlServer`. `ChildrenDbContext` e le classi
 `IEntityTypeConfiguration<T>` risiedono in Infrastructure; le migrazioni
 generate risiedono in `Pirloverflow.SaaS.Migrations`.
@@ -158,16 +164,26 @@ necessarie a SantaClaus per leggerla, mantenendo identificatore della
 letterina, contenuto originale e metadati di correlazione. Gli eventi di
 dominio Muflone non sono automaticamente contratti pubblici.
 
-La registrazione della letterina e dell'evento da pubblicare usa una outbox
-transazionale o un meccanismo equivalente verificato, senza dual write
-non atomiche tra database e broker. Il trasporto asincrono previsto dalle
-memorie architetturali e' Azure Service Bus. Retry e consegne duplicate
-non devono produrre effetti duplicati nei consumer.
+La registrazione della letterina, richiesta ed evento immutabile avviene
+nella stessa transazione EF. La revisione approvata usa Azure SQL Database
+con Change Event Streaming nativo sulla sola tabella pubblica degli eventi,
+che propaga gli INSERT committati verso Azure Event Hubs reale.
+Nessun dispatcher/publisher applicativo, polling, trigger SQL custom o
+dual write database/broker. La precedente indicazione Azure Service Bus
+non si applica piu' a questo flusso.
+
+Il CloudEvent CES contiene il contratto applicativo nella riga pubblica:
+non equivale direttamente al DTO dell'evento. Identita' e contenuto
+applicativi rimangono stabili; il consumer gestisce riconsegne e segmenti.
+CES e' in preview, non e' supportato su SQL Server Linux e richiede
+un ambiente reale compatibile; l'eccezione Azure SQL e' documentata in RD-009.
 
 Questa integrazione e' distinta dall'HTTP interno a Children:
 Children e SantaClaus comunicano solo tramite eventi, senza riferimenti
 reciproci ai progetti di implementazione. Qui si definisce il contratto
-di uscita, non si implementa SantaClaus.
+di uscita, non si implementa SantaClaus. Anche il futuro worker Event Hubs,
+i relativi checkpoint, handler e stato sono proprieta' di SantaClaus e
+sono interamente fuori scope di questa feature.
 
 ## Orchestrazione Aspire
 
@@ -179,10 +195,13 @@ AppHost o sostituire quello file-based con un progetto diverso.
   dall'AppHost esistente.
 - Fornire a `children-web` il riferimento per la discovery di
   `children-webapi` e la dipendenza di readiness.
-- Fornire soltanto a `children-webapi` le risorse SQL Server e messaggistica;
-  Web non riceve connessioni database o credenziali del broker.
+- Fornire soltanto a `children-webapi` la connessione `SqlServer` ad Azure
+  SQL esterno; Web non riceve connessioni database. La pubblicazione e'
+  del motore CES: nessun producer o credenziale Event Hubs negli host web.
+  SQL ha la propria identita' di invio, il probe di test quella di ricezione.
 - Modellare le dipendenze di avvio e l'applicazione delle migrazioni prima
-  che WebApi diventi pronta a ricevere invii.
+  che WebApi diventi pronta a ricevere invii, inclusa la configurazione
+  CES prima degli INSERT. Non aggiungere un host worker SantaClaus.
 - Registrare ServiceDefaults in entrambi gli host, con health check,
   log, metriche e trace correlabili tramite identificatore della letterina.
   Non inserire il contenuto completo delle letterine nella telemetria.
@@ -196,7 +215,8 @@ AppHost o sostituire quello file-based con un progetto diverso.
 - Invio dalla pagina realmente interattiva server attraverso l'endpoint
   HTTP di WebApi, senza bypass tra UI e Application.
 - Test del caso d'uso e degli aggregati senza database; integrazione della
-  persistenza su SQL Server 2025 reale, non EF Core InMemory.
+  persistenza e del flusso CES su Azure SQL Database ed Event Hubs reali
+  secondo RD-009, non EF Core InMemory o container Linux come prova CES.
 - Verifica della durabilita della conferma di invio, del comportamento
   in caso di errore e della pubblicazione affidabile dell'evento.
 - Verifica dei riferimenti tra progetti e dell'assenza di accessi o chiamate

@@ -29,16 +29,12 @@ public sealed class ChildrenPersistenceModelTests
 
         var integrationEvent = model.FindEntityType(typeof(IntegrationEventRecord))!;
         Assert.Equal("ChildrenIntegrationEvents", integrationEvent.GetTableName());
-        Assert.Equal("varbinary(max)", integrationEvent.FindProperty(nameof(IntegrationEventRecord.PayloadUtf8))!.GetColumnType());
-        Assert.Equal(131072, integrationEvent.FindProperty(nameof(IntegrationEventRecord.PayloadUtf8))!.GetMaxLength());
+        Assert.Equal("nvarchar(max)", integrationEvent.FindProperty(nameof(IntegrationEventRecord.PayloadJson))!.GetColumnType());
         Assert.All(integrationEvent.GetForeignKeys(), foreignKey =>
             Assert.Equal(DeleteBehavior.NoAction, foreignKey.DeleteBehavior));
-
-        var delivery = model.FindEntityType(typeof(OutboxDeliveryRecord))!;
-        Assert.Equal("ChildrenOutboxDeliveries", delivery.GetTableName());
-        Assert.True(delivery.FindProperty(nameof(OutboxDeliveryRecord.RowVersion))!.IsConcurrencyToken);
-        Assert.All(delivery.GetForeignKeys(), foreignKey =>
-            Assert.Equal(DeleteBehavior.NoAction, foreignKey.DeleteBehavior));
+        Assert.DoesNotContain(
+            model.GetEntityTypes(),
+            entityType => entityType.GetTableName() == "ChildrenOutboxDeliveries");
     }
 
     [Fact]
@@ -74,7 +70,7 @@ public sealed class ChildrenPersistenceModelTests
     private static IntegrationEventRecord NewIntegrationEventRecord() => new()
     {
         EventType = "children.letter-submitted.v1",
-        PayloadUtf8 = [],
+        PayloadJson = "{}",
         EventId = Guid.NewGuid(),
         LetterId = Guid.NewGuid(),
         RequestId = Guid.NewGuid(),

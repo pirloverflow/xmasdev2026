@@ -12,7 +12,7 @@ public sealed class IntegrationEventRecord
 
     public DateTimeOffset OccurredAtUtc { get; set; }
 
-    public required byte[] PayloadUtf8 { get; set; }
+    public required string PayloadJson { get; set; }
 
     public string? TraceParent { get; set; }
 

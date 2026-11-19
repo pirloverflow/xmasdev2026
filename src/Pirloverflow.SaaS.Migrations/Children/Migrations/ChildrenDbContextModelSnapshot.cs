@@ -16,7 +16,7 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261119181152_InitialChildren";
+    public override string LastMigrationId => "20261119212032_ChildrenCesCutover";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -48,10 +48,9 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("OccurredAtUtc")
                     .HasColumnType("datetimeoffset");
 
-                b.Property<byte[]>("PayloadUtf8")
+                b.Property<string>("PayloadJson")
                     .IsRequired()
-                    .HasMaxLength(131072)
-                    .HasColumnType("varbinary(max)");
+                    .HasColumnType("nvarchar(max)");
 
                 b.Property<Guid>("RequestId")
                     .HasColumnType("uniqueidentifier")
@@ -108,53 +107,6 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ChildrenLetters", "dbo");
             });
 
-        modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.OutboxDeliveryRecord", b =>
-            {
-                b.Property<Guid>("EventId")
-                    .HasColumnType("uniqueidentifier")
-                    .HasColumnName("EventId");
-
-                b.Property<long>("AttemptCount")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint")
-                    .HasDefaultValue(0L);
-
-                b.Property<string>("LastErrorCode")
-                    .HasMaxLength(128)
-                    .HasColumnType("nvarchar(128)");
-
-                b.Property<Guid?>("LeaseId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<DateTimeOffset?>("LeaseUntilUtc")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<DateTimeOffset>("NextAttemptAtUtc")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<DateTimeOffset?>("PublishedAtUtc")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<byte[]>("RowVersion")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("rowversion");
-
-                b.Property<string>("State")
-                    .IsRequired()
-                    .ValueGeneratedOnAdd()
-                    .HasMaxLength(16)
-                    .HasColumnType("nvarchar(16)")
-                    .HasDefaultValue("Pending");
-
-                b.HasKey("EventId");
-
-                b.HasIndex("State", "NextAttemptAtUtc");
-
-                b.ToTable("ChildrenOutboxDeliveries", "dbo");
-            });
-
         modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.SubmissionRequestRecord", b =>
             {
                 b.Property<Guid>("RequestId")
@@ -184,15 +136,6 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Pirloverflow.SaaS.Children.Infrastructure.Persistence.SubmissionRequestRecord", null)
                     .WithMany()
                     .HasForeignKey("RequestId")
-                    .OnDelete(DeleteBehavior.NoAction)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.OutboxDeliveryRecord", b =>
-            {
-                b.HasOne("Pirloverflow.SaaS.Children.Infrastructure.Persistence.IntegrationEventRecord", null)
-                    .WithMany()
-                    .HasForeignKey("EventId")
                     .OnDelete(DeleteBehavior.NoAction)
                     .IsRequired();
             });

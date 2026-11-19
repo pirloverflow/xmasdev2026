@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
@@ -54,16 +55,9 @@ public sealed class EfSubmissionStore(IDbContextFactory<ChildrenDbContext> conte
                 RequestId = submission.RequestId,
                 EventType = "children.letter-submitted.v1",
                 OccurredAtUtc = submission.SubmittedAtUtc,
-                PayloadUtf8 = submission.PayloadUtf8.ToArray(),
+                PayloadJson = new UTF8Encoding(false, true).GetString(submission.PayloadUtf8.Span),
                 TraceParent = submission.TraceParent,
                 TraceState = submission.TraceState
-            });
-            context.OutboxDeliveries.Add(new OutboxDeliveryRecord
-            {
-                EventId = submission.EventId,
-                State = "Pending",
-                AttemptCount = 0,
-                NextAttemptAtUtc = submission.SubmittedAtUtc
             });
             await context.SaveChangesAsync(cancellationToken);
             return SubmissionCommitOutcome.Registered;

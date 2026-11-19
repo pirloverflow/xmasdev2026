@@ -3,10 +3,10 @@
 ## Confini
 
 Children possiede tutti i dati sotto descritti. Database applicativo
-`saas`, SQL Server 2025 locale tramite integrazione Aspire Azure SQL,
+`saas`, Azure SQL Database reale secondo RD-009,
 schema `dbo`, un solo `ChildrenDbContext` in Infrastructure.
-Il SQL Server 2022 privato dell'emulatore non ospita nessuna di queste
-tabelle. Nessuna relazione o query verso dati SantaClaus.
+Nessun emulatore o altro database di supporto.
+Nessuna relazione o query verso dati SantaClaus.
 
 Non si adotta event sourcing: lo stato corrente della letterina e'
 persistito insieme alla richiesta e all'evento pubblico immutabile.
@@ -88,7 +88,7 @@ Non introdurre scadenza o pulizia delle chiavi durante questa feature.
 | RequestId | uniqueidentifier | UNIQUE, FK a ChildrenSubmissionRequests |
 | EventType | nvarchar(128) | `children.letter-submitted.v1` |
 | OccurredAtUtc | datetimeoffset | Stesso istante di SubmittedAtUtc |
-| PayloadUtf8 | varbinary(max) | JSON completo, massimo 131072 byte |
+| PayloadJson | nvarchar(max) | JSON applicativo completo; massimo 131072 byte misurati in UTF-8 |
 | TraceParent | nvarchar(256), nullable | Contesto W3C validato; mai header arbitrari |
 | TraceState | nvarchar(512), nullable | Contesto W3C valido, se presente |
 
@@ -101,40 +101,34 @@ arbitrariamente il criterio di dimensione. Serializzare l'istante UTC
 con sette cifre frazionarie e suffisso `Z`, UUID in formato `D`.
 
 Queste righe sono append-only. Infrastructure rifiuta modifiche e
-cancellazioni di record evento nei percorsi di salvataggio; i test
-verificano che i retry modifichino solo lo stato di consegna.
+cancellazioni nei percorsi di salvataggio; i retry idempotenti non creano
+o modificano alcuna riga evento. `PayloadJson` usa testo Unicode, non il
+tipo SQL `json` che CES non trasmette. Il limite approvato mantiene il
+valore anche sotto la soglia CES di troncamento per colonna (1 MiB).
 
-### dbo.ChildrenOutboxDeliveries
+### Pubblicazione CES, non una tabella di consegna
 
-| Colonna | Tipo SQL | Vincolo |
-|---------|----------|---------|
-| EventId | uniqueidentifier | PK e FK a ChildrenIntegrationEvents |
-| State | nvarchar(16) | Pending, InFlight, Published oppure Blocked |
-| AttemptCount | bigint | Iniziale 0 |
-| NextAttemptAtUtc | datetimeoffset | Istante del prossimo tentativo |
-| LeaseId | uniqueidentifier, nullable | Proprietario dell'attuale tentativo |
-| LeaseUntilUtc | datetimeoffset, nullable | Scadenza rivendicazione |
-| PublishedAtUtc | datetimeoffset, nullable | Solo dopo acknowledgement del broker |
-| LastErrorCode | nvarchar(128), nullable | Codice safe, non messaggio eccezione/payload |
-| RowVersion | rowversion | Token di concorrenza EF |
-
-Indice su State e NextAttemptAtUtc per selezionare lavoro disponibile.
-La rivendicazione verifica RowVersion; la conclusione verifica anche LeaseId.
-Un lease scaduto permette il recupero dopo il crash. Un vecchio dispatcher
-non puo' sovrascrivere una rivendicazione successiva.
+Solo `dbo.ChildrenIntegrationEvents` appartiene allo stream group CES
+`children-letter-submitted-v1`. Le altre due tabelle rimangono private.
+L'INSERT committato produce il CloudEvent; il consumer estrae il contratto
+applicativo dalla colonna PayloadJson della riga corrente.
+Non esiste un marcatore applicativo di consegna: SQL gestisce l'avanzamento
+e il transaction log; il probe attesta la ricezione su Event Hubs.
 
 ```text
-Pending -> InFlight -> Published
-             |
-             +-> Pending (guasto transitorio, backoff)
-             +-> Blocked (guasto permanente/configurazione, visibile)
-InFlight con lease scaduto -> nuovo tentativo
-Blocked -> nuovo tentativo dopo correzione, senza un nuovo evento
+Transazione EF committata -> CES legge il log -> Event Hubs -> probe
+                                 |
+                                 +-> errore tecnico: log trattenuto, ripresa CES
 ```
 
-Le righe Blocked sono riprovate a intervalli piu' lunghi, con logging
-esplicito. Non esiste un numero di tentativi dopo cui l'evento sparisce.
-Il record rimane immutato anche in caso di blocco o riavvio.
+Eliminare `ChildrenOutboxDeliveries` e il mapping tramite una nuova migration
+centrale, senza riscrivere la migration iniziale gia' versionata.
+La conversione PayloadUtf8 -> PayloadJson preserva il JSON originale,
+gli EventId e il contenuto; verificarne l'uguaglianza byte-per-byte dopo
+ricodifica UTF-8. Non scartare delivery pendenti o presumere backfill CES:
+il cutover deve fermarsi se esiste storico da trasferire, fino a una
+procedura di backfill approvata e verificata (RD-011).
+Nessuna cancellazione dello storico immutabile.
 
 ## Transazione e idempotenza
 
@@ -143,9 +137,11 @@ Il record rimane immutato anche in caso di blocco o riavvio.
    danno conflitto prima di applicare nuove validazioni di contenuto/dimensione.
    Per nuove chiavi validare i valori. Anche in concorrenza la decisione
    finale e' la chiave SQL.
-2. Per una nuova richiesta creare aggregate, evento e delivery Pending.
+2. Per una nuova richiesta creare aggregate ed evento.
    Verificare i byte serializzati; oltre soglia nessuna riga viene salvata.
-3. Un solo `SaveChangesAsync` registra le quattro righe correlate.
+3. Un solo `SaveChangesAsync` registra le tre righe correlate. Solo dopo
+   il commit CES puo' rendere disponibile l'INSERT su Event Hubs;
+   un rollback non produce un evento di invio.
 4. Se la chiave richiesta e' gia' stata inserita da un concorrente, annullare
    l'intera unita e rileggere il vincitore con un nuovo contesto.
 5. Se l'acknowledgement del commit SQL e' perso, tentare la lettura durevole.
@@ -176,7 +172,9 @@ letterine distinte. Dopo rifiuto certo senza registrazione e' possibile
 correggere il form.
 
 Diagnostica: RequestId prima della registrazione; LetterId ed EventId
-quando disponibili, trace context su HTTP e tentativi di pubblicazione.
+quando disponibili, trace context su HTTP e persistito nella riga evento.
+Correlare la ricezione probe e la diagnostica CES senza inventare uno
+span publisher nella WebApi.
 Mai nome, email, testo, payload evento o connection string in log/span.
 
 ## Migrazioni e dati di prova
@@ -185,7 +183,10 @@ Migration iniziale EF generata in
 `src\Pirloverflow.SaaS.Migrations\Children\Migrations`, con snapshot del
 modello e history EF dedicata `dbo.__EFMigrationsHistory_Children`.
 Tale history non e' una tabella di business di un altro modulo.
-Nessun `EnsureCreated`, SQL manuale o migrazione EventStoreContext.
+Nessun `EnsureCreated`, SQL manuale fuori pipeline o migrazione EventStoreContext.
+La configurazione privilegiata CES passa dalla pipeline EF, distinta dal
+runtime WebApi. Verificare stream group, destinazione e tabella prima di
+aprire l'invio; non disabilitare/riabilitare CES a ogni avvio.
 
 Campioni soltanto sintetici: nome `Bambino Demo`, indirizzo
 `bambino@example.invalid`, testo inventato. Il vincolo synthetic-only

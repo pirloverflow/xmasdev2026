@@ -8,7 +8,7 @@ namespace Pirloverflow.SaaS.Children.IntegrationTests;
 public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFixture<AspireFixture>
 {
     [Fact]
-    public async Task Http_submission_replays_after_webapi_restart_with_four_correlated_rows()
+    public async Task Http_submission_replays_after_webapi_restart_with_three_correlated_rows()
     {
         using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
         using var probe = CreateLocalClient(fixture.DatabaseProbeUri);
@@ -66,7 +66,7 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
             text = "Questa letterina deve essere annullata."
         };
 
-        using (var enabled = await probe.PostAsync("/test/fail-outbox-insert", content: null))
+        using (var enabled = await probe.PostAsync("/test/fail-event-insert", content: null))
         {
             Assert.Equal(HttpStatusCode.NoContent, enabled.StatusCode);
         }
@@ -79,7 +79,7 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         }
         finally
         {
-            using var disabled = await probe.DeleteAsync("/test/fail-outbox-insert");
+            using var disabled = await probe.DeleteAsync("/test/fail-event-insert");
             Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
         }
 
@@ -87,7 +87,45 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         Assert.Equal(0, snapshot.RequestCount);
         Assert.Equal(0, snapshot.LetterCount);
         Assert.Equal(0, snapshot.EventCount);
-        Assert.Equal(0, snapshot.DeliveryCount);
+    }
+
+    [Fact]
+    public async Task Concurrent_retries_create_one_letter_and_one_event_without_delivery_state()
+    {
+        using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
+        using var probe = CreateLocalClient(fixture.DatabaseProbeUri);
+        var requestId = Guid.NewGuid();
+        var payload = new
+        {
+            childName = "Bambino Concurrente",
+            childEmail = "concurrent@example.invalid",
+            text = "Richiesta sintetica concorrente."
+        };
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 8)
+                .Select(_ => SubmitAsync(api, requestId, payload)));
+        try
+        {
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+            Assert.Equal(7, responses.Count(response => response.StatusCode == HttpStatusCode.OK));
+            Assert.All(responses, response => Assert.Null(response.Headers.Location));
+
+            var bodies = await Task.WhenAll(responses.Select(response => response.Content.ReadAsStringAsync()));
+            Assert.All(bodies, body => Assert.Equal(bodies[0], body));
+
+            var snapshot = await ReadSnapshotAsync(probe, requestId);
+            Assert.Equal(1, snapshot.RequestCount);
+            Assert.Equal(1, snapshot.LetterCount);
+            Assert.Equal(1, snapshot.EventCount);
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
     }
 
     private static void AssertRegisteredSnapshot(
@@ -101,7 +139,6 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         Assert.Equal(1, snapshot.RequestCount);
         Assert.Equal(1, snapshot.LetterCount);
         Assert.Equal(1, snapshot.EventCount);
-        Assert.Equal(1, snapshot.DeliveryCount);
         Assert.Equal(letterId, snapshot.LetterId);
         Assert.Equal(payload.ChildName, snapshot.ChildName);
         Assert.Equal(payload.ChildEmail, snapshot.ChildEmail);
@@ -109,13 +146,12 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         Assert.Equal(submittedAtUtc, snapshot.SubmittedAtUtc);
         Assert.NotNull(snapshot.EventId);
         Assert.True(snapshot.PayloadBytes > 0);
-        Assert.NotNull(snapshot.DeliveryState);
         Assert.StartsWith("17.", snapshot.SqlServerVersion);
         Assert.Contains(snapshot.AppliedMigrations, migration => migration.Contains("InitialChildren", StringComparison.Ordinal));
         Assert.Contains("dbo.ChildrenLetters", snapshot.TableSchemas);
         Assert.Contains("dbo.ChildrenSubmissionRequests", snapshot.TableSchemas);
         Assert.Contains("dbo.ChildrenIntegrationEvents", snapshot.TableSchemas);
-        Assert.Contains("dbo.ChildrenOutboxDeliveries", snapshot.TableSchemas);
+        Assert.DoesNotContain("dbo.ChildrenOutboxDeliveries", snapshot.TableSchemas);
         Assert.Contains("dbo.__EFMigrationsHistory_Children", snapshot.TableSchemas);
     }
 
@@ -156,7 +192,6 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         int RequestCount,
         int LetterCount,
         int EventCount,
-        int DeliveryCount,
         Guid? LetterId,
         string? ChildName,
         string? ChildEmail,
@@ -164,7 +199,6 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         Guid? EventId,
         DateTimeOffset? SubmittedAtUtc,
         int? PayloadBytes,
-        string? DeliveryState,
         string[] AppliedMigrations,
         string SqlServerVersion,
         string[] TableSchemas);
