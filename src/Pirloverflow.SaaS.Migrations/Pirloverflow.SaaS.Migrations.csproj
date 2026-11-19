@@ -1,5 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Children\Pirloverflow.SaaS.Children.Infrastructure\Pirloverflow.SaaS.Children.Infrastructure.csproj" />
     <ProjectReference Include="..\SantaClaus\Pirloverflow.SaaS.SantaClaus.Infrastructure\Pirloverflow.SaaS.SantaClaus.Infrastructure.csproj" />
@@ -7,6 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" />
   </ItemGroup>
 
 </Project>

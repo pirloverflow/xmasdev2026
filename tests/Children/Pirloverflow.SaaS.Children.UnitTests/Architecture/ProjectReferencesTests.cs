@@ -13,7 +13,7 @@ public sealed class ProjectReferencesTests
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["Children.Web"] = ["Children.Contracts", "ServiceDefaults"],
-            ["Children.WebApi"] = ["Children.Application", "Children.Infrastructure", "Children.Contracts", "ServiceDefaults"],
+            ["Children.WebApi"] = ["Children.Application", "Children.Infrastructure", "Children.Contracts", "Migrations", "ServiceDefaults"],
             ["Children.Contracts"] = [],
             ["Children.Domain"] = [],
             ["Children.Application"] = ["Children.Domain", "Children.Contracts", "Children.IntegrationEvents"],

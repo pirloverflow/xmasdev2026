@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit;
@@ -8,7 +7,6 @@ namespace Pirloverflow.SaaS.Children.Testing;
 public sealed class AspireFixture : IAsyncLifetime
 {
     private static readonly TimeSpan ReadinessTimeout = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
     private readonly string _instanceId = Guid.NewGuid().ToString("N");
     private string? _snapshotRoot;
     private AspireCli? _cli;
@@ -20,9 +18,16 @@ public sealed class AspireFixture : IAsyncLifetime
 
     public Uri? SantaClausWebApiUri { get; private set; }
 
+    public Uri DatabaseProbeUri { get; private set; } = null!;
+
     public string SqlVolumeName => $"children-test-{_instanceId}";
 
-    public async Task InitializeAsync()
+    public Task InitializeAsync() => InitializeCoreAsync(expectMigrationFailure: false);
+
+    public Task InitializeWithMigrationFailureAsync() =>
+        InitializeCoreAsync(expectMigrationFailure: true);
+
+    private async Task InitializeCoreAsync(bool expectMigrationFailure)
     {
         var repositoryRoot = FindRepositoryRoot();
         _snapshotRoot = Path.Combine(Path.GetTempPath(), $"children-tests-{_instanceId}");
@@ -37,25 +42,72 @@ public sealed class AspireFixture : IAsyncLifetime
                 "Pirloverflow.SaaS.AppHost",
                 "apphost.cs");
             IsolateSqlVolume(appHostPath);
+            AddDatabaseProbe(appHostPath);
+            if (expectMigrationFailure)
+            {
+                BreakMigration(appHostPath);
+            }
+
             _cli = new AspireCli(_snapshotRoot, appHostPath);
             using var timeout = new CancellationTokenSource(ReadinessTimeout);
+
+            foreach (var projectPath in new[]
+            {
+                Path.Combine(_snapshotRoot, "src", "Children", "Pirloverflow.SaaS.Children.WebApi", "Pirloverflow.SaaS.Children.WebApi.csproj"),
+                Path.Combine(_snapshotRoot, "src", "Children", "Pirloverflow.SaaS.Children.Web", "Pirloverflow.SaaS.Children.Web.csproj"),
+                Path.Combine(_snapshotRoot, "tests", "Children", "DatabaseProbe", "DatabaseProbe.csproj")
+            })
+            {
+                await _cli.BuildProjectAsync(projectPath, timeout.Token);
+            }
 
             await _cli.VerifyVersionAsync(timeout.Token);
             _ownsAppHost = true;
             await _cli.StartAsync(timeout.Token);
-            ChildrenWebApiUri = await WaitForResourceAsync("children-webapi", timeout.Token);
-            ChildrenWebUri = await WaitForResourceAsync("children-web", timeout.Token);
+            if (expectMigrationFailure)
+            {
+                if (!await _cli.WaitForFailureAsync("children-webapi", ReadinessTimeout, timeout.Token))
+                {
+                    throw new InvalidOperationException("The Web API unexpectedly started with an invalid migrations context.");
+                }
+
+                using var description = JsonDocument.Parse(await _cli.DescribeAsync(timeout.Token));
+                if (!HasResourceState(description.RootElement, "children-migrations", "FailedToStart")
+                    || !HasResourceState(description.RootElement, "children-webapi", "FailedToStart"))
+                {
+                    throw new InvalidOperationException("The invalid migrations context did not block Web API readiness.");
+                }
+
+                return;
+            }
+
+            await WaitForResourceAsync("children-webapi", timeout.Token);
+            await WaitForResourceAsync("children-web", timeout.Token);
+            await WaitForResourceAsync("children-test-probe", timeout.Token);
             if (string.Equals(
                     Environment.GetEnvironmentVariable("SANTACLAUS_RUN_LIVE_INTEGRATION"),
                     "true",
                     StringComparison.OrdinalIgnoreCase))
             {
-                SantaClausWebApiUri = await WaitForResourceAsync("santaclaus-webapi", timeout.Token);
+                await WaitForResourceAsync("santaclaus-webapi", timeout.Token);
             }
+
+            await RefreshEndpointsAsync(timeout.Token);
         }
-        catch
+        catch (Exception initializationException)
         {
-            await DisposeAsync();
+            try
+            {
+                await DisposeAsync();
+            }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException(
+                    "Aspire fixture initialization failed and cleanup also failed.",
+                    initializationException,
+                    cleanupException);
+            }
+
             throw;
         }
     }
@@ -68,119 +120,160 @@ public sealed class AspireFixture : IAsyncLifetime
             _ownsAppHost = false;
         }
 
-        if (_snapshotRoot is not null && Directory.Exists(_snapshotRoot))
+        if (_snapshotRoot is { } snapshotRoot && Directory.Exists(snapshotRoot))
         {
-            Directory.Delete(_snapshotRoot, recursive: true);
-            _snapshotRoot = null;
+            const int maximumAttempts = 60;
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    Directory.Delete(snapshotRoot, recursive: true);
+                    _snapshotRoot = null;
+                    break;
+                }
+                catch (IOException) when (attempt < maximumAttempts - 1)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(500));
+                }
+                catch (UnauthorizedAccessException) when (attempt < maximumAttempts - 1)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(500));
+                }
+            }
         }
     }
 
-    private async Task<Uri> WaitForResourceAsync(string resourceName, CancellationToken cancellationToken)
+    public async Task RestartAsync()
     {
-        var endTime = DateTimeOffset.UtcNow + ReadinessTimeout;
-        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-
-        while (DateTimeOffset.UtcNow < endTime)
+        if (!_ownsAppHost || _cli is null)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                using var description = JsonDocument.Parse(await _cli!.DescribeAsync(cancellationToken));
-                if (TryFindResourceEndpoint(description.RootElement, resourceName, out var endpoint))
-                {
-                    var healthUri = new Uri(endpoint, "/health");
-                    using var response = await httpClient.GetAsync(healthUri, cancellationToken);
-                    if (response.StatusCode == HttpStatusCode.OK)
-                    {
-                        return endpoint;
-                    }
-                }
-            }
-            catch (InvalidOperationException)
-            {
-                throw;
-            }
-            catch (Exception exception) when (exception is HttpRequestException or JsonException)
-            {
-                // The resource description and endpoint are not available until startup progresses.
-            }
-
-            await Task.Delay(PollInterval, cancellationToken);
+            throw new InvalidOperationException("The fixture does not own a running Web API host.");
         }
 
-        throw new TimeoutException($"Aspire resource '{resourceName}' did not become ready.");
+        using var timeout = new CancellationTokenSource(ReadinessTimeout);
+        await _cli.ExecuteResourceCommandAsync("children-webapi", "stop", timeout.Token);
+        await _cli.ExecuteResourceCommandAsync("children-webapi", "start", timeout.Token);
+        await WaitForResourceAsync("children-webapi", timeout.Token);
+        await RefreshEndpointsAsync(timeout.Token);
     }
 
-    private static bool TryFindResourceEndpoint(JsonElement element, string resourceName, out Uri endpoint)
+    public async Task WaitForResourceAsync(string resourceName, CancellationToken cancellationToken = default)
     {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            var isTarget = element.EnumerateObject().Any(property =>
-                property.Name.Equals("name", StringComparison.OrdinalIgnoreCase)
-                && property.Value.ValueKind == JsonValueKind.String
-                && property.Value.GetString() == resourceName);
-
-            if (isTarget && TryFindHttpUri(element, out endpoint))
-            {
-                return true;
-            }
-
-            foreach (var property in element.EnumerateObject())
-            {
-                if (TryFindResourceEndpoint(property.Value, resourceName, out endpoint))
-                {
-                    return true;
-                }
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
-            {
-                if (TryFindResourceEndpoint(item, resourceName, out endpoint))
-                {
-                    return true;
-                }
-            }
-        }
-
-        endpoint = null!;
-        return false;
+        await _cli!.WaitAsync(resourceName, ReadinessTimeout, cancellationToken);
     }
 
-    private static bool TryFindHttpUri(JsonElement element, out Uri endpoint)
+    private async Task RefreshEndpointsAsync(CancellationToken cancellationToken)
     {
-        if (element.ValueKind == JsonValueKind.String
-            && Uri.TryCreate(element.GetString(), UriKind.Absolute, out var parsed)
-            && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+        using var description = JsonDocument.Parse(await _cli!.DescribeAsync(cancellationToken));
+        ChildrenWebApiUri = FindResourceEndpoint(description.RootElement, "children-webapi");
+        ChildrenWebUri = FindResourceEndpoint(description.RootElement, "children-web");
+        DatabaseProbeUri = FindResourceEndpoint(description.RootElement, "children-test-probe");
+        if (string.Equals(
+                Environment.GetEnvironmentVariable("SANTACLAUS_RUN_LIVE_INTEGRATION"),
+                "true",
+                StringComparison.OrdinalIgnoreCase))
         {
-            endpoint = parsed;
-            return true;
+            SantaClausWebApiUri = FindResourceEndpoint(description.RootElement, "santaclaus-webapi");
+        }
+    }
+
+    public async Task<string> DescribeAsync(CancellationToken cancellationToken = default) =>
+        await _cli!.DescribeAsync(cancellationToken);
+
+    public Task StopResourceAsync(string resourceName, CancellationToken cancellationToken = default) =>
+        _cli!.ExecuteResourceCommandAsync(resourceName, "stop", cancellationToken);
+
+    public Task StartResourceAsync(string resourceName, CancellationToken cancellationToken = default) =>
+        _cli!.ExecuteResourceCommandAsync(resourceName, "start", cancellationToken);
+
+    private static Uri FindResourceEndpoint(JsonElement document, string resourceName)
+    {
+        if (!document.TryGetProperty("resources", out var resources)
+            || resources.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException("Aspire describe did not return a resources array.");
         }
 
-        if (element.ValueKind == JsonValueKind.Object)
+        foreach (var resource in resources.EnumerateArray())
         {
-            foreach (var property in element.EnumerateObject())
+            if (!HasResourceName(resource, resourceName)
+                || !resource.TryGetProperty("urls", out var urls)
+                || urls.ValueKind != JsonValueKind.Array)
             {
-                if (TryFindHttpUri(property.Value, out endpoint))
-                {
-                    return true;
-                }
+                continue;
             }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
+
+            foreach (var item in urls.EnumerateArray())
             {
-                if (TryFindHttpUri(item, out endpoint))
+                if (item.ValueKind != JsonValueKind.Object
+                    || item.TryGetProperty("isInternal", out var isInternal)
+                    && isInternal.ValueKind == JsonValueKind.True
+                    || !item.TryGetProperty("url", out var url)
+                    || url.ValueKind != JsonValueKind.String
+                    || !Uri.TryCreate(url.GetString(), UriKind.Absolute, out var endpoint)
+                    || endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps)
                 {
-                    return true;
+                    continue;
                 }
+
+                return endpoint;
             }
         }
 
-        endpoint = null!;
-        return false;
+        throw new InvalidOperationException($"Aspire did not report an external HTTP endpoint for '{resourceName}'.");
+    }
+
+    private static bool HasResourceName(JsonElement resource, string expectedName) =>
+        resource.ValueKind == JsonValueKind.Object
+        && resource.EnumerateObject().Any(property =>
+            (property.Name == "name" || property.Name == "displayName")
+            && property.Value.ValueKind == JsonValueKind.String
+            && property.Value.GetString() == expectedName);
+
+    private static bool HasResourceState(JsonElement document, string resourceName, string expectedState) =>
+        document.TryGetProperty("resources", out var resources)
+        && resources.ValueKind == JsonValueKind.Array
+        && resources.EnumerateArray().Any(resource =>
+            HasResourceName(resource, resourceName)
+            && resource.TryGetProperty("state", out var state)
+            && state.ValueKind == JsonValueKind.String
+            && state.GetString() == expectedState);
+
+    private static void BreakMigration(string appHostPath)
+    {
+        const string contextName = "Pirloverflow.SaaS.Children.Infrastructure.ChildrenDbContext";
+        const string invalidContextName = "Pirloverflow.SaaS.Children.Infrastructure.MissingDbContext";
+        var source = File.ReadAllText(appHostPath);
+        if (!source.Contains(contextName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The configured migrations context was not found in the AppHost.");
+        }
+
+        File.WriteAllText(appHostPath, source.Replace(contextName, invalidContextName, StringComparison.Ordinal));
+    }
+
+    private static void AddDatabaseProbe(string appHostPath)
+    {
+        const string marker = "builder.Build().Run();";
+        const string addition = """
+            builder.AddCSharpApp(
+                    "children-test-probe",
+                "../../tests/Children/DatabaseProbe/DatabaseProbe.csproj")
+                .WithReference(database, "SqlServer")
+                .WaitForCompletion(childrenMigrations)
+                .WithHttpEndpoint()
+                .WithExternalHttpEndpoints();
+
+            builder.Build().Run();
+            """;
+
+        var source = File.ReadAllText(appHostPath);
+        if (!source.Contains(marker, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The AppHost build marker was not found.");
+        }
+
+        File.WriteAllText(appHostPath, source.Replace(marker, addition, StringComparison.Ordinal));
     }
 
     private static void CopyBuildInputs(string repositoryRoot, string snapshotRoot)
@@ -188,6 +281,9 @@ public sealed class AspireFixture : IAsyncLifetime
         CopyDirectory(
             Path.Combine(repositoryRoot, "src"),
             Path.Combine(snapshotRoot, "src"));
+        CopyDirectory(
+            Path.Combine(repositoryRoot, "tests", "Children", "DatabaseProbe"),
+            Path.Combine(snapshotRoot, "tests", "Children", "DatabaseProbe"));
 
         foreach (var relativePath in new[] { "global.json", Path.Combine(".config", "dotnet-tools.json") })
         {

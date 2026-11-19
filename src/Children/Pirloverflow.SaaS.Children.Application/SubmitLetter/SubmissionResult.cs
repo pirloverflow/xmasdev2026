@@ -1,11 +1,14 @@
+using Pirloverflow.SaaS.Children.Domain.Letters;
+
 namespace Pirloverflow.SaaS.Children.Application.SubmitLetter;
 
 public sealed record SubmissionResult(
     SubmissionResultKind Kind,
     Guid RequestId,
-    Guid? LetterId,
+    LetterId? LetterId,
     Guid? EventId,
-    DateTimeOffset? SubmittedAtUtc);
+    DateTimeOffset? SubmittedAtUtc,
+    IReadOnlyDictionary<string, string[]>? Errors = null);
 
 public enum SubmissionResultKind
 {
@@ -13,5 +16,7 @@ public enum SubmissionResultKind
     Replay,
     Conflict,
     RolledBack,
-    Unknown
+    Unknown,
+    Invalid,
+    TooLarge
 }

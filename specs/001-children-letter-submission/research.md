@@ -73,19 +73,21 @@ ambito. Condividere il database dell'emulatore con i moduli e' vietato.
 
 **Decision**: mantenere AppHost file-based e SDK 13.6.5; usare l'overload
 `AddProject(name, projectPath)` con percorsi relativi alla sua directory.
-Eseguire migrazioni con una risorsa `AddExecutable` one-shot che richiama
-il tool locale `dotnet-ef` 11.0.0, dopo il build della solution.
+Usare `Aspire.Hosting.EntityFrameworkCore` 13.6.5-preview.1.26559.7 e
+`AddEFMigrations` sul progetto WebApi, configurando il progetto centrale
+Migrations con `WithMigrationsProject`, la connessione `SqlServer`,
+`RunDatabaseUpdateOnStart` e `WaitForCompletion` prima dell'avvio WebApi.
 
-**Rationale**: il progetto migrazioni referenzia Infrastructure e ospita
-una factory `IDesignTimeDbContextFactory<ChildrenDbContext>`, senza riferimento
-inverso. Tooling con progetto e startup project migrazioni, configurazione
-runtime generata e connessione in ambiente. WebApi attende il processo,
-non applica migrazioni e non ha bisogno di caricarne l'assembly.
+**Rationale**: il progetto Migrations referenzia Infrastructure e ospita
+una factory `IDesignTimeDbContextFactory<ChildrenDbContext>`. Il tool EF
+usa WebApi come startup project; la project reference WebApi -> Migrations
+rende l'assembly disponibile nell'output richiesto dal tool, senza far
+applicare migrazioni dal processo WebApi. Infrastructure non referenzia
+Migrations e non si crea un host applicativo aggiuntivo.
 
 **Alternatives considered**: migrazioni in Infrastructure violano la
-costituzione. Un Worker di migrazione aggiunge un host non necessario.
-`Aspire.Hosting.EntityFrameworkCore` offre AddEFMigrations ma e' pubblicato
-come `13.6.5-preview.1.26559.7`: preferire tool EF stabile e risorsa one-shot.
+costituzione. Un Worker o un eseguibile manuale di migrazione aggiunge
+orchestrazione duplicata rispetto all'integrazione Aspire approvata.
 Nessuna conversione dell'AppHost o migrazione ad API Project v2.
 
 **Sources**:

@@ -1,3 +1,5 @@
+using Pirloverflow.SaaS.Children.Domain.Letters;
+
 namespace Pirloverflow.SaaS.Children.Application.Abstractions;
 
 public interface ISubmissionStore
@@ -9,7 +11,7 @@ public interface ISubmissionStore
 
 public sealed record StoredSubmission(
     Guid RequestId,
-    Guid LetterId,
+    LetterId LetterId,
     string ChildName,
     string ChildEmail,
     string OriginalText,
@@ -17,7 +19,7 @@ public sealed record StoredSubmission(
 
 public sealed record SubmissionCommit(
     Guid RequestId,
-    Guid LetterId,
+    LetterId LetterId,
     Guid EventId,
     string ChildName,
     string ChildEmail,

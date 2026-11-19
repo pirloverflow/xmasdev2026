@@ -1,0 +1,193 @@
+@page "/letterina"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using System.ComponentModel.DataAnnotations
+@using Pirloverflow.SaaS.Children.Contracts
+@using Pirloverflow.SaaS.Children.Web.Clients
+@using Pirloverflow.SaaS.Children.Web.Services
+@inject LettersClient Client
+@inject PendingSubmissionStore PendingStore
+
+<PageTitle>Invia la tua letterina</PageTitle>
+
+<main class="letter-page">
+    <h1>La tua letterina</h1>
+    <p class="synthetic-warning">
+        Questa è una dimostrazione: usa soltanto nomi, email e letterine inventati.
+    </p>
+
+    @if (_confirmed is not null)
+    {
+        <section class="submission-confirmed" role="status" aria-live="polite">
+            <h2>Invio registrato</h2>
+            <p>La tua letterina è stata registrata. Questo non significa approvazione o produzione di un regalo.</p>
+            <p>Riferimento: <code>@_confirmed.LetterId</code></p>
+            @if (!string.IsNullOrWhiteSpace(_message))
+            {
+                <p class="submission-error">@_message</p>
+            }
+            <button type="button" @onclick="NewLetterAsync">Nuova letterina</button>
+        </section>
+    }
+    else
+    {
+        <EditForm Model="_form" OnValidSubmit="SubmitAsync">
+            <DataAnnotationsValidator />
+            <Label For="() => _form.ChildName" />
+            <InputText @bind-Value="_form.ChildName" required readonly="@HasPending" />
+            <ValidationMessage For="() => _form.ChildName" />
+
+            <Label For="() => _form.ChildEmail" />
+            <InputText type="email" @bind-Value="_form.ChildEmail" required readonly="@HasPending" />
+            <ValidationMessage For="() => _form.ChildEmail" />
+
+            <Label For="() => _form.Text" />
+            <InputTextArea @bind-Value="_form.Text" required readonly="@HasPending" />
+            <ValidationMessage For="() => _form.Text" />
+
+            @if (_storageUnavailable)
+            {
+                <p class="submission-error" role="alert">
+                    Non è possibile conservare in questa scheda la richiesta da riprendere. L'invio non è stato avviato.
+                </p>
+            }
+            @if (!string.IsNullOrWhiteSpace(_message))
+            {
+                <p class="submission-error" role="alert">@_message</p>
+            }
+
+            <button type="submit" disabled="@(_sending || _storageUnavailable)">
+                @(_sending ? "Invio in corso…" : HasPending ? "Riprendi invio" : "Invia letterina")
+            </button>
+        </EditForm>
+    }
+</main>
+
+@code {
+    private LetterForm _form = new();
+    private PendingLetterSubmission? _pending;
+    private SubmissionReceipt? _confirmed;
+    private string? _message;
+    private bool _sending;
+    private bool _storageUnavailable;
+
+    private bool HasPending => _pending is not null;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _pending = await PendingStore.LoadAsync();
+            if (_pending is not null)
+            {
+                _form = new LetterForm
+                {
+                    ChildName = _pending.Payload.ChildName,
+                    ChildEmail = _pending.Payload.ChildEmail,
+                    Text = _pending.Payload.Text
+                };
+            }
+        }
+        catch (JSException)
+        {
+            _storageUnavailable = true;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_sending || _storageUnavailable)
+        {
+            return;
+        }
+
+        _sending = true;
+        _message = null;
+        try
+        {
+            var submission = _pending ?? new PendingLetterSubmission(
+                Guid.NewGuid(),
+                new SubmitLetterRequest
+                {
+                    ChildName = _form.ChildName,
+                    ChildEmail = _form.ChildEmail,
+                    Text = _form.Text
+                });
+
+            try
+            {
+                await PendingStore.SaveAsync(submission);
+            }
+            catch (JSException)
+            {
+                _storageUnavailable = true;
+                _message = "La richiesta non è stata inviata perché non è stato possibile salvarla in questa scheda.";
+                return;
+            }
+
+            _pending = submission;
+            var outcome = await Client.SubmitAsync(submission, CancellationToken.None);
+            if (outcome.Receipt is not null)
+            {
+                _confirmed = outcome.Receipt;
+                try
+                {
+                    await PendingStore.ClearAsync();
+                    _pending = null;
+                }
+                catch (JSException)
+                {
+                    _message = "L'invio è stato registrato, ma non è stato possibile aggiornare lo stato salvato in questa scheda.";
+                }
+            }
+            else
+            {
+                _message = outcome.Problem?.Detail
+                    ?? "Non è stato possibile verificare l'esito. Riprendi l'invio con la stessa richiesta.";
+            }
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+
+    private async Task NewLetterAsync()
+    {
+        try
+        {
+            await PendingStore.ClearAsync();
+        }
+        catch (JSException)
+        {
+            _storageUnavailable = true;
+            _message = "Non è stato possibile preparare una nuova richiesta in questa scheda.";
+            return;
+        }
+
+        _pending = null;
+        _confirmed = null;
+        _form = new LetterForm();
+        _message = null;
+    }
+
+    private sealed class LetterForm
+    {
+        [Required(ErrorMessage = "Inserisci il nome fittizio.")]
+        [Display(Name = "Nome fittizio")]
+        public string ChildName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Inserisci l'email sintetica.")]
+        [EmailAddress(ErrorMessage = "Inserisci un indirizzo email valido.")]
+        [Display(Name = "Email sintetica")]
+        public string ChildEmail { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Scrivi il testo della letterina.")]
+        [Display(Name = "Testo della letterina")]
+        public string Text { get; set; } = string.Empty;
+    }
+}

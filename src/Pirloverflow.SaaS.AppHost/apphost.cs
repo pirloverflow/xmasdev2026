@@ -1,6 +1,5 @@
 #:sdk Aspire.AppHost.Sdk@13.6.5
 #:property AspireUseCliBundle=true
-<<<<<<< HEAD
 // File-based AppHost package directives carry their own pinned versions.
 #:property ManagePackageVersionsCentrally=false
 #:package Aspire.Hosting.SqlServer@13.6.5
@@ -104,14 +103,14 @@ var santaMigrations = builder.AddExecutable(
         "--context",
         "Pirloverflow.SaaS.SantaClaus.Infrastructure.SantaClausDbContext")
     .WithReference(database)
-    .WaitFor(childrenMigrations);
+    .WaitForCompletion(childrenMigrations);
 
 var childrenWebApi = builder.AddCSharpApp(
         "children-webapi",
         @"..\Children\Pirloverflow.SaaS.Children.WebApi\Pirloverflow.SaaS.Children.WebApi.csproj")
     .WithReference(database)
     .WithReference(childrenLetters)
-    .WaitFor(childrenMigrations)
+    .WaitForCompletion(childrenMigrations)
     .WithEnvironment("Children__UseLocalTransports", "true")
     .WithEnvironment("Children__EventHubName", "children-letters");
 var childrenEventHubsNamespace = builder.Configuration["CHILDREN_EVENTHUBS_NAMESPACE"];
@@ -150,7 +149,7 @@ var santaWebApi = builder.AddCSharpApp(
     .WithReference(childrenLetters)
     .WithReference(checkpointContainer)
     .WithReference(serviceBus)
-    .WaitFor(santaMigrations)
+    .WaitForCompletion(santaMigrations)
     .WithEnvironment("SantaClaus__UseLocalTransports", "true")
     .WithEnvironment("SantaClaus__Intake__EventHubName", "children-letters")
     .WithEnvironment("SantaClaus__Intake__ConsumerGroupName", "santaclaus-intake")
@@ -213,9 +212,3 @@ static void AddApplicationPropertyRule(
         }
     });
 }
-=======
-
-var builder = DistributedApplication.CreateBuilder(args);
-
-builder.Build().Run();
->>>>>>> main

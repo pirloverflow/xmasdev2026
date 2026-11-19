@@ -28,7 +28,8 @@ AppHost file-based esistente con Aspire SDK 13.6.5.
 
 **Primary Dependencies**: ASP.NET Core e Blazor dal framework condiviso;
 Muflone 10.2.2; EF Core SqlServer/Design 11.0.0; Azure.Messaging.ServiceBus
-7.21.0; Aspire.Hosting.Azure.Sql e Aspire.Hosting.Azure.ServiceBus 13.6.5.
+7.21.0; Aspire.Hosting.Azure.Sql e Aspire.Hosting.Azure.ServiceBus 13.6.5;
+Aspire.Hosting.EntityFrameworkCore 13.6.5-preview.1.26559.7.
 Versioni ServiceDefaults e test dettagliate in [research.md](research.md).
 
 **Storage**: integrazione Azure SQL, `RunAsContainer` con
@@ -154,7 +155,10 @@ tests\
 
 **Structure Decision**: percorsi e nomi del carrier, senza rinominare la
 solution. Migrazioni nella cartella solution `/80 Infrastructure`; gli altri
-progetti in cartelle solution corrispondenti. `src\Directory.Build.props`
+progetti in cartelle solution corrispondenti. WebApi referenzia il progetto
+Migrations affinche' l'assembly sia disponibile nell'output di startup usato
+dal tool EF Aspire; WebApi non applica migration durante il proprio avvio e
+Infrastructure non referenzia Migrations. `src\Directory.Build.props`
 fissa `net11.0` e impostazioni comuni; `tests\Directory.Build.props` importa
 quelle impostazioni e `src\Directory.Packages.props`.
 Tutte le dipendenze dei `.csproj` hanno versioni centrali.
@@ -184,11 +188,12 @@ DTO .NET, non eventi Muflone. AppHost registra host per percorso tramite
    `children-letter-submitted-v1` e subscription dimostrativa `children-probe`.
    Il container SQL Server 2022 creato dall'integrazione resta privato
    dell'emulatore, senza connessioni verso i moduli.
-3. `children-migrations`: risorsa one-shot `AddExecutable`, non servizio
-   applicativo aggiuntivo; esegue il tool locale `dotnet-ef` 11.0.0
-   `database update` con progetto e startup project entrambi
-   `Pirloverflow.SaaS.Migrations`, contesto `ChildrenDbContext`.
-   Riceve `SqlServer`, attende `saas`, termina con codice non zero su errore.
+3. `children-migrations`: risorsa one-shot creata da
+   `webApi.AddEFMigrations`, con `WithMigrationsProject` puntato al progetto
+   centrale Migrations, riferimento `SqlServer`, attesa di `saas` e
+   `RunDatabaseUpdateOnStart`. Il progetto Migrations e' referenziato da
+   WebApi solo per rendere l'assembly disponibile nell'output richiesto
+   dal tool EF; WebApi non applica migration nel proprio processo.
 4. `children-webapi` riceve soltanto `SqlServer` e `ServiceBus`,
    attende SQL e `WaitForCompletion(children-migrations)`.
    Il dispatcher outbox e' un `BackgroundService` interno a questo host,
@@ -208,8 +213,10 @@ La factory di design e' nel progetto migrazioni, che referenzia Infrastructure
 e abilita i runtime configuration files per il tooling `net11.0`.
 Usa `SqlServer` dalla configurazione, lo stesso provider e
 `MigrationsAssembly("Pirloverflow.SaaS.Migrations")` della registrazione
-runtime. Infrastructure non referenzia il progetto migrazioni e WebApi
-non deve caricare quell'assembly per applicare migrazioni al proprio avvio.
+runtime. Infrastructure non referenzia il progetto migrazioni. WebApi ha
+una project reference solo perche' `AddEFMigrations` esegue il tool EF con
+WebApi come startup project e richiede l'assembly migrations nel relativo
+output; WebApi non esegue `Migrate` e il suo health check verifica lo schema.
 
 ### Percorso applicativo e affidabilita
 
