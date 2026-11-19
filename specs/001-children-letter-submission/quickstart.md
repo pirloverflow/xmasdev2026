@@ -23,9 +23,18 @@ Riferimenti: [piano](plan.md), [modello dati](data-model.md),
 - Identita' privilegiata per migration/configurazione, distinta dal
   principal WebApi con soli permessi applicativi. Nessuna credenziale
   amministrativa o di invio broker negli host Web/WebApi.
-- Connection string `SqlServer` nel secret store/configurazione esterna
-  Aspire; configurazione hub/probe esterna alla repository. Per i test,
-  database e hub univoci per run, non risorse condivise con la demo.
+- Per `AsExisting` in Aspire: nome Azure del logical server e resource
+  group; il contesto Azure attivo deve puntare alla subscription/tenant
+  corretti. Il database esistente si chiama `saas`. I parametri
+  `existingSqlServerName` e `existingSqlServerResourceGroup` sono
+  configurazione esterna non segreta, non valori hard-coded. `AsExisting`
+  descrive la risorsa e non la crea.
+- Configurare fuori dalla repository connessioni SQL distinte per runtime
+  (`SqlServer`) e migrations (`SqlServerMigrations`); quest'ultima va esposta
+  solo alla risorsa migrations con alias locale `SqlServer`. Connection
+  string, credenziali e configurazione hub/probe non vanno committate.
+  Per i test, database e hub sono univoci per run, non risorse condivise
+  con la demo.
 - SQL Server Linux ed Event Hubs emulator non sono sostituti validi
   per la verifica CES. Non e' piu' un quickstart interamente locale.
 - Certificato HTTPS di sviluppo attendibile, se richiesto dal browser:

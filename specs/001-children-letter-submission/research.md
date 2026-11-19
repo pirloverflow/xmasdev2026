@@ -3,7 +3,7 @@
 **Date**: 2026-11-19
 **Status**: Complete - decisioni risolte; runtime distribuito da verificare in implementazione
 
-**Revisione CES**: RD-009-RD-012 sono le decisioni correnti per ambiente,
+**Revisione CES**: RD-009-RD-013 sono le decisioni correnti per ambiente,
 pubblicazione, formato wire e verifica. Sostituiscono le parti incompatibili
 di RD-002, RD-004, RD-005, RD-007 e RD-008. Le verifiche storiche di libreria
 non dimostrano l'esecuzione di CES o delle nuove risorse Azure.
@@ -337,6 +337,32 @@ Un singolo consumer non certifica l'idempotenza del futuro worker.
 **Alternatives considered**: mock ed emulatori sono utili nei test unitari
 ma non provano CES; avviare SantaClaus estende lo scope; resettare il broker
 o cancellare log non simula un'interruzione senza perdita.
+
+## RD-013 - Riferimento Aspire a Azure SQL esistente
+
+**Decision**: rappresentare in AppHost il logical server Azure SQL gia'
+predisposto con `AddAzureSqlServer("sql").AsExisting(existingSqlServerName,
+existingSqlServerResourceGroup)` e il database `saas`. I parametri indicano
+nome della risorsa server e resource group; restano configurazione esterna,
+non segreti e mai valori hard-coded nei sorgenti. Nessun provisioning o
+fallback locale.
+
+`AsExisting` identifica la risorsa Azure ma non contiene credenziali. Le
+connessioni SQL runtime e migrations restano esterne e distinte: il principal
+WebApi mantiene i soli permessi applicativi, mentre quello privilegiato e'
+esposto solo al job migrations. Il binding AppHost conserva l'alias
+`SqlServer` atteso dal contesto EF in ciascun processo.
+
+**Rationale**: Aspire deve descrivere la risorsa Azure gia' esistente senza
+trattarla come risorsa da creare. Separare identificazione della risorsa,
+autenticazione e connessioni mantiene il confine dei privilegi e permette
+di verificare l'ownership senza salvare segreti nella repository.
+
+**Required external inputs**: nome Azure del logical server, resource group,
+subscription/tenant selezionati dall'identita' Aspire, database `saas` e
+configurazioni esterne distinte per runtime e migrations. I nomi del
+namespace/hub e le identita' Sender/Receiver sono prerequisiti CES separati
+gia' definiti da RD-009-RD-012.
 
 ## Fonti CES verificate il 2026-11-19
 

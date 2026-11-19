@@ -205,12 +205,15 @@ DTO .NET, non eventi Muflone. AppHost registra host per percorso tramite
 ### Orchestrazione e avvio
 
 1. Referenziare Azure SQL Database gia' predisposto tramite configurazione
-   esterna Aspire (`AddConnectionString`), alias runtime `SqlServer`.
-   La connessione privilegiata `SqlServerMigrations` e' separata e viene
-   esposta soltanto alla risorsa migrazioni con il suo alias `SqlServer`.
-   Nessun
-   `RunAsContainer` nel percorso CES. Non creare risorse Azure implicitamente
-   all'avvio o passare credenziali amministrative agli host web.
+   Aspire come risorsa esistente:
+   `AddAzureSqlServer("sql").AsExisting(existingSqlServerName,
+   existingSqlServerResourceGroup).AddDatabase("saas")`. I parametri server
+   e resource group provengono da configurazione esterna; `AsExisting` non
+   crea risorse e non contiene credenziali. La connessione runtime `SqlServer`
+   e quella privilegiata `SqlServerMigrations` restano esterne e distinte; la
+   seconda e' esposta soltanto alla risorsa migrazioni con alias `SqlServer`.
+   Nessun `RunAsContainer` nel percorso CES, provisioning implicito o
+   credenziale amministrativa negli host web.
 2. Prerequisito esterno: namespace Event Hubs Standard, event hub
    `children-letter-submitted-v1`, consumer group di prova `children-probe`.
    Non sono topic/subscription Service Bus. SQL usa la propria identita'
