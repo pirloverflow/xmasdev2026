@@ -198,8 +198,7 @@ public sealed class IntakeRecoveryTests(SqlServerIntakeFixture fixture) : IClass
     public async Task Event_hub_replay_after_checkpointed_restart_preserves_case_and_poison_evidence()
     {
         await fixture.ResetSantaClausDatabaseAsync();
-        var containerName = $"sc-intake-{Guid.NewGuid():N}";
-        var storage = new BlobContainerClient(fixture.StorageConnectionString, containerName);
+        var containerName = fixture.TransportCheckpointContainerName;
         var hubName = fixture.EventHubName;
         var partitionId = fixture.PartitionId;
         var shared = CreateWireRegistration();
@@ -209,55 +208,48 @@ public sealed class IntakeRecoveryTests(SqlServerIntakeFixture fixture) : IClass
         var poison = Encoding.UTF8.GetBytes("{malformed");
         await using var producer = new EventHubProducerClient(fixture.EventHubsConnectionString, hubName);
 
+        var host = fixture.CreateReceiverHost(containerName);
         try
         {
-            var host = fixture.CreateReceiverHost(containerName);
-            try
-            {
-                await host.StartAsync();
-                await SendAsync(producer, partitionId, CreateWireEvent(shared, firstEventId));
-                await WaitForInboxAsync(firstEventId);
+            await host.StartAsync();
+            await SendAsync(producer, partitionId, CreateWireEvent(shared, firstEventId));
+            await WaitForInboxAsync(firstEventId);
 
-                await Task.Delay(TimeSpan.FromSeconds(5.5));
-                await SendAsync(producer, partitionId, CreateWireEvent(shared, secondEventId));
-                await SendAsync(producer, partitionId, poison);
-                await WaitForInboxAsync(secondEventId);
-                await WaitForQuarantineAsync(poison);
+            await Task.Delay(TimeSpan.FromSeconds(5.5));
+            await SendAsync(producer, partitionId, CreateWireEvent(shared, secondEventId));
+            await SendAsync(producer, partitionId, poison);
+            await WaitForInboxAsync(secondEventId);
+            await WaitForQuarantineAsync(poison);
 
-                await Task.Delay(TimeSpan.FromSeconds(5.5));
-                await SendAsync(producer, partitionId, CreateWireEvent(shared, finalEventId));
-                await WaitForInboxAsync(finalEventId);
-            }
-            finally
-            {
-                await fixture.StopAndDisposeReceiverHostAsync(host);
-            }
-
-            var poisonHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(poison));
-            var beforeRestart = await ReadTransportCountsAsync(shared.LetterId, poisonHash);
-            Assert.Equal(3, beforeRestart.InboxCount);
-            Assert.Equal(1, beforeRestart.CaseCount);
-            Assert.Equal(1, beforeRestart.JobCount);
-            Assert.Equal(1, beforeRestart.QuarantineCount);
-
-            var restartedHost = fixture.CreateReceiverHost(containerName);
-            try
-            {
-                await restartedHost.StartAsync();
-                await Task.Delay(TimeSpan.FromSeconds(3));
-            }
-            finally
-            {
-                await fixture.StopAndDisposeReceiverHostAsync(restartedHost);
-            }
-
-            var afterRestart = await ReadTransportCountsAsync(shared.LetterId, poisonHash);
-            Assert.Equal(beforeRestart, afterRestart);
+            await Task.Delay(TimeSpan.FromSeconds(5.5));
+            await SendAsync(producer, partitionId, CreateWireEvent(shared, finalEventId));
+            await WaitForInboxAsync(finalEventId);
         }
         finally
         {
-            await storage.DeleteIfExistsAsync();
+            await fixture.StopAndDisposeReceiverHostAsync(host);
         }
+
+        var poisonHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(poison));
+        var beforeRestart = await ReadTransportCountsAsync(shared.LetterId, poisonHash);
+        Assert.Equal(3, beforeRestart.InboxCount);
+        Assert.Equal(1, beforeRestart.CaseCount);
+        Assert.Equal(1, beforeRestart.JobCount);
+        Assert.Equal(1, beforeRestart.QuarantineCount);
+
+        var restartedHost = fixture.CreateReceiverHost(containerName);
+        try
+        {
+            await restartedHost.StartAsync();
+            await Task.Delay(TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            await fixture.StopAndDisposeReceiverHostAsync(restartedHost);
+        }
+
+        var afterRestart = await ReadTransportCountsAsync(shared.LetterId, poisonHash);
+        Assert.Equal(beforeRestart, afterRestart);
     }
 
     [IntakeTransportFact]
@@ -265,7 +257,7 @@ public sealed class IntakeRecoveryTests(SqlServerIntakeFixture fixture) : IClass
     public async Task Injected_transient_sql_and_quarantine_write_failures_retry_with_stable_callback_evidence()
     {
         await fixture.ResetSantaClausDatabaseAsync();
-        var containerName = $"sc-retry-{Guid.NewGuid():N}";
+        var containerName = fixture.TransportCheckpointContainerName;
         var registration = CreateWireRegistration();
         var eventId = Guid.NewGuid();
         var triggerEventId = Guid.NewGuid();
@@ -274,41 +266,34 @@ public sealed class IntakeRecoveryTests(SqlServerIntakeFixture fixture) : IClass
         var faultingStore = new TimeoutOnceIntakeStore(fixture.CreateStore(), eventId);
         await using var producer = new EventHubProducerClient(fixture.EventHubsConnectionString, fixture.EventHubName);
 
+        var host = fixture.CreateReceiverHost(containerName, faultingStore);
         try
         {
-            var host = fixture.CreateReceiverHost(containerName, faultingStore);
-            try
-            {
-                await host.StartAsync();
-                await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, eventId));
-                await SendAsync(producer, fixture.PartitionId, poison);
-                await WaitForInboxAsync(eventId);
-                await WaitForQuarantineAsync(poison);
-                await Task.Delay(TimeSpan.FromSeconds(5.5));
-                await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, triggerEventId));
-                await WaitForInboxAsync(triggerEventId);
-            }
-            finally
-            {
-                await fixture.StopAndDisposeReceiverHostAsync(host);
-            }
-
-            Assert.Equal(new[] { eventId, eventId }, faultingStore.ReceiveAttempts);
-            Assert.Equal(2, faultingStore.QuarantineAttempts.Count);
-            Assert.Equal(faultingStore.QuarantineAttempts[0], faultingStore.QuarantineAttempts[1]);
-
-            await using var context = fixture.CreateDbContext();
-            Assert.Equal(1, await context.Letters.CountAsync(item => item.LetterId == registration.LetterId));
-            Assert.Equal(1, await context.EvaluationJobs.CountAsync(item => item.LetterId == registration.LetterId));
-            Assert.Equal(2, await context.Inbox.CountAsync(item => item.LetterId == registration.LetterId));
-            var quarantine = await context.Quarantine.SingleAsync(item => item.PayloadHash == poisonHash);
-            Assert.Equal(faultingStore.QuarantineAttempts[0], quarantine.QuarantineId);
-            Assert.Equal(poison, quarantine.OriginalBytes);
+            await host.StartAsync();
+            await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, eventId));
+            await SendAsync(producer, fixture.PartitionId, poison);
+            await WaitForInboxAsync(eventId);
+            await WaitForQuarantineAsync(poison);
+            await Task.Delay(TimeSpan.FromSeconds(5.5));
+            await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, triggerEventId));
+            await WaitForInboxAsync(triggerEventId);
         }
         finally
         {
-            await new BlobContainerClient(fixture.StorageConnectionString, containerName).DeleteIfExistsAsync();
+            await fixture.StopAndDisposeReceiverHostAsync(host);
         }
+
+        Assert.Equal(new[] { eventId, eventId }, faultingStore.ReceiveAttempts);
+        Assert.Equal(2, faultingStore.QuarantineAttempts.Count);
+        Assert.Equal(faultingStore.QuarantineAttempts[0], faultingStore.QuarantineAttempts[1]);
+
+        await using var context = fixture.CreateDbContext();
+        Assert.Equal(1, await context.Letters.CountAsync(item => item.LetterId == registration.LetterId));
+        Assert.Equal(1, await context.EvaluationJobs.CountAsync(item => item.LetterId == registration.LetterId));
+        Assert.Equal(2, await context.Inbox.CountAsync(item => item.LetterId == registration.LetterId));
+        var quarantine = await context.Quarantine.SingleAsync(item => item.PayloadHash == poisonHash);
+        Assert.Equal(faultingStore.QuarantineAttempts[0], quarantine.QuarantineId);
+        Assert.Equal(poison, quarantine.OriginalBytes);
     }
 
     [IntakeTransportFact]
@@ -316,63 +301,70 @@ public sealed class IntakeRecoveryTests(SqlServerIntakeFixture fixture) : IClass
     public async Task Commit_before_checkpoint_redelivery_after_restart_keeps_one_durable_case()
     {
         await fixture.ResetSantaClausDatabaseAsync();
-        var containerName = $"sc-commit-{Guid.NewGuid():N}";
+        var containerName = fixture.TransportCheckpointContainerName;
         var storage = new BlobContainerClient(fixture.StorageConnectionString, containerName);
         var registration = CreateWireRegistration();
         var firstEventId = Guid.NewGuid();
         var secondEventId = Guid.NewGuid();
         await using var producer = new EventHubProducerClient(fixture.EventHubsConnectionString, fixture.EventHubName);
+        await storage.CreateIfNotExistsAsync();
+        var checkpointStore = new BlobCheckpointStore(storage);
+        var checkpointBeforeFirstCommit = await checkpointStore.GetCheckpointAsync(
+            RuntimeNamespace(fixture.EventHubsConnectionString),
+            fixture.EventHubName,
+            fixture.ConsumerGroupName,
+            fixture.PartitionId,
+            CancellationToken.None);
 
+        var firstHost = fixture.CreateReceiverHost(containerName);
         try
         {
-            var firstHost = fixture.CreateReceiverHost(containerName);
-            try
-            {
-                await firstHost.StartAsync();
-                await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, firstEventId));
-                await WaitForInboxAsync(firstEventId);
-            }
-            finally
-            {
-                await fixture.StopAndDisposeReceiverHostAsync(firstHost);
-            }
-
-            var checkpointStore = new BlobCheckpointStore(storage);
-            Assert.Null(await checkpointStore.GetCheckpointAsync(
-                RuntimeNamespace(fixture.EventHubsConnectionString),
-                fixture.EventHubName,
-                fixture.ConsumerGroupName,
-                fixture.PartitionId,
-                CancellationToken.None));
-
-            var replayHost = fixture.CreateReceiverHost(containerName);
-            try
-            {
-                await replayHost.StartAsync();
-                await Task.Delay(TimeSpan.FromSeconds(5.5));
-                await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, secondEventId));
-                await WaitForInboxAsync(secondEventId);
-            }
-            finally
-            {
-                await fixture.StopAndDisposeReceiverHostAsync(replayHost);
-            }
-
-            Assert.NotNull(await checkpointStore.GetCheckpointAsync(
-                RuntimeNamespace(fixture.EventHubsConnectionString),
-                fixture.EventHubName,
-                fixture.ConsumerGroupName,
-                fixture.PartitionId,
-                CancellationToken.None));
-            await using var context = fixture.CreateDbContext();
-            Assert.Equal(1, await context.Letters.CountAsync(item => item.LetterId == registration.LetterId));
-            Assert.Equal(1, await context.EvaluationJobs.CountAsync(item => item.LetterId == registration.LetterId));
-            Assert.Equal(2, await context.Inbox.CountAsync(item => item.LetterId == registration.LetterId));
+            await firstHost.StartAsync();
+            await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, firstEventId));
+            await WaitForInboxAsync(firstEventId);
         }
         finally
         {
-            await storage.DeleteIfExistsAsync();
+            await fixture.StopAndDisposeReceiverHostAsync(firstHost);
         }
+
+        var checkpointAfterFirstCommit = await checkpointStore.GetCheckpointAsync(
+            RuntimeNamespace(fixture.EventHubsConnectionString),
+            fixture.EventHubName,
+            fixture.ConsumerGroupName,
+            fixture.PartitionId,
+            CancellationToken.None);
+        Assert.Equal(
+            checkpointBeforeFirstCommit?.StartingPosition,
+            checkpointAfterFirstCommit?.StartingPosition);
+
+        var replayHost = fixture.CreateReceiverHost(containerName);
+        try
+        {
+            await replayHost.StartAsync();
+            await Task.Delay(TimeSpan.FromSeconds(5.5));
+            await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, secondEventId));
+            await WaitForInboxAsync(secondEventId);
+        }
+        finally
+        {
+            await fixture.StopAndDisposeReceiverHostAsync(replayHost);
+        }
+
+        var checkpointAfterRedelivery = await checkpointStore.GetCheckpointAsync(
+            RuntimeNamespace(fixture.EventHubsConnectionString),
+            fixture.EventHubName,
+            fixture.ConsumerGroupName,
+            fixture.PartitionId,
+            CancellationToken.None);
+        Assert.NotNull(checkpointAfterRedelivery);
+        Assert.NotEqual(
+            checkpointBeforeFirstCommit?.StartingPosition,
+            checkpointAfterRedelivery?.StartingPosition);
+        await using var context = fixture.CreateDbContext();
+        Assert.Equal(1, await context.Letters.CountAsync(item => item.LetterId == registration.LetterId));
+        Assert.Equal(1, await context.EvaluationJobs.CountAsync(item => item.LetterId == registration.LetterId));
+        Assert.Equal(2, await context.Inbox.CountAsync(item => item.LetterId == registration.LetterId));
     }
 
     [IntakeTransportFact]
@@ -380,7 +372,7 @@ public sealed class IntakeRecoveryTests(SqlServerIntakeFixture fixture) : IClass
     public async Task Later_valid_event_cannot_advance_checkpoint_while_earlier_callback_is_blocked()
     {
         await fixture.ResetSantaClausDatabaseAsync();
-        var containerName = $"sc-blocked-{Guid.NewGuid():N}";
+        var containerName = fixture.TransportCheckpointContainerName;
         var registration = CreateWireRegistration();
         var firstEventId = Guid.NewGuid();
         var secondEventId = Guid.NewGuid();
@@ -388,49 +380,52 @@ public sealed class IntakeRecoveryTests(SqlServerIntakeFixture fixture) : IClass
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var blockingStore = new BlockingIntakeStore(fixture.CreateStore(), firstEventId, entered, release);
         var storage = new BlobContainerClient(fixture.StorageConnectionString, containerName);
+        await storage.CreateIfNotExistsAsync();
         await using var producer = new EventHubProducerClient(fixture.EventHubsConnectionString, fixture.EventHubName);
 
+        var host = fixture.CreateReceiverHost(containerName, blockingStore);
+        var store = new BlobCheckpointStore(storage);
+        var checkpointBefore = await store.GetCheckpointAsync(
+            RuntimeNamespace(fixture.EventHubsConnectionString),
+            fixture.EventHubName,
+            fixture.ConsumerGroupName,
+            fixture.PartitionId,
+            CancellationToken.None);
         try
         {
-            var host = fixture.CreateReceiverHost(containerName, blockingStore);
-            try
-            {
-                await host.StartAsync();
-                await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, firstEventId));
-                await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-                await Task.Delay(TimeSpan.FromSeconds(5.5));
-                await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, secondEventId));
-                await Task.Delay(TimeSpan.FromSeconds(1));
+            await host.StartAsync();
+            await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, firstEventId));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await Task.Delay(TimeSpan.FromSeconds(5.5));
+            await SendAsync(producer, fixture.PartitionId, CreateWireEvent(registration, secondEventId));
+            await Task.Delay(TimeSpan.FromSeconds(1));
 
-                var store = new BlobCheckpointStore(storage);
-                Assert.Null(await store.GetCheckpointAsync(
-                    RuntimeNamespace(fixture.EventHubsConnectionString),
-                    fixture.EventHubName,
-                    fixture.ConsumerGroupName,
-                    fixture.PartitionId,
-                    CancellationToken.None));
-                await using var context = fixture.CreateDbContext();
-                Assert.False(await context.Inbox.AnyAsync(item => item.EventId == firstEventId));
-                Assert.False(await context.Inbox.AnyAsync(item => item.EventId == secondEventId));
-                release.TrySetResult(true);
-                await WaitForInboxAsync(firstEventId);
-                await WaitForInboxAsync(secondEventId);
-            }
-            finally
-            {
-                release.TrySetResult(true);
-                await fixture.StopAndDisposeReceiverHostAsync(host);
-            }
-
-            await using var verify = fixture.CreateDbContext();
-            Assert.Equal(1, await verify.Letters.CountAsync(item => item.LetterId == registration.LetterId));
-            Assert.Equal(1, await verify.EvaluationJobs.CountAsync(item => item.LetterId == registration.LetterId));
-            Assert.Equal(2, await verify.Inbox.CountAsync(item => item.LetterId == registration.LetterId));
+            var checkpointWhileBlocked = await store.GetCheckpointAsync(
+                RuntimeNamespace(fixture.EventHubsConnectionString),
+                fixture.EventHubName,
+                fixture.ConsumerGroupName,
+                fixture.PartitionId,
+                CancellationToken.None);
+            Assert.Equal(
+                checkpointBefore?.StartingPosition,
+                checkpointWhileBlocked?.StartingPosition);
+            await using var context = fixture.CreateDbContext();
+            Assert.False(await context.Inbox.AnyAsync(item => item.EventId == firstEventId));
+            Assert.False(await context.Inbox.AnyAsync(item => item.EventId == secondEventId));
+            release.TrySetResult(true);
+            await WaitForInboxAsync(firstEventId);
+            await WaitForInboxAsync(secondEventId);
         }
         finally
         {
-            await storage.DeleteIfExistsAsync();
+            release.TrySetResult(true);
+            await fixture.StopAndDisposeReceiverHostAsync(host);
         }
+
+        await using var verify = fixture.CreateDbContext();
+        Assert.Equal(1, await verify.Letters.CountAsync(item => item.LetterId == registration.LetterId));
+        Assert.Equal(1, await verify.EvaluationJobs.CountAsync(item => item.LetterId == registration.LetterId));
+        Assert.Equal(2, await verify.Inbox.CountAsync(item => item.LetterId == registration.LetterId));
     }
 
     private static ReceivedRegistration CreateRegistration()
@@ -447,7 +442,7 @@ public sealed class IntakeRecoveryTests(SqlServerIntakeFixture fixture) : IClass
             "Test child",
             "child@example.test",
             "Original letter text",
-            [new ReceivedWish(Guid.NewGuid(), 0, "A telescope", "2")],
+            [new ReceivedWish(Guid.NewGuid(), 1, "A telescope", "2")],
             $"registration-{Guid.NewGuid():N}",
             $"payload-{Guid.NewGuid():N}",
             null,
@@ -1025,7 +1020,8 @@ public sealed class ChildrenReplaySqlIntegrationTests(SqlServerIntakeFixture fix
                     .Where(item => item.EventId == finalEventId)
                     .Select(item => item.SequenceNumber)
                     .SingleAsync();
-                Assert.True(deliveredSequence < oldHighWatermark);
+                Assert.True(deliveredSequence.HasValue);
+                Assert.True(deliveredSequence.Value < oldHighWatermark);
             }
 
             var beforeRestart = await ReadU3CountsAsync(registration.LetterId, poisonHash, originalPoisonId);
@@ -1056,6 +1052,23 @@ public sealed class ChildrenReplaySqlIntegrationTests(SqlServerIntakeFixture fix
                 partitionId,
                 CancellationToken.None);
             Assert.Equal(oldPosition, retainedOldCheckpoint?.StartingPosition.ToString());
+
+            var suiteBarrierHost = fixture.CreateReceiverHost(fixture.TransportCheckpointContainerName);
+            try
+            {
+                await suiteBarrierHost.StartAsync();
+                var firstBarrierId = Guid.NewGuid();
+                await SendU3EventAsync(producer, partitionId, CreateU3WireEvent(registration, firstBarrierId));
+                await WaitForU3InboxAsync(firstBarrierId);
+                await Task.Delay(TimeSpan.FromSeconds(5.5));
+                var secondBarrierId = Guid.NewGuid();
+                await SendU3EventAsync(producer, partitionId, CreateU3WireEvent(registration, secondBarrierId));
+                await WaitForU3InboxAsync(secondBarrierId);
+            }
+            finally
+            {
+                await fixture.StopAndDisposeReceiverHostAsync(suiteBarrierHost);
+            }
         }
         finally
         {
@@ -1351,6 +1364,7 @@ public sealed class SqlServerIntakeFixture : IAsyncLifetime
 {
     public const string ConnectionStringVariable = "SANTACLAUS_INTAKE_TEST_SQL_CONNECTION_STRING";
     private readonly string? _adminConnectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
+    public string TransportCheckpointContainerName { get; } = $"sc-intake-{Guid.NewGuid():N}";
     private string? _databaseName;
     private string? _testConnectionString;
     private string? _childrenDatabaseName;
@@ -1573,6 +1587,13 @@ public sealed class SqlServerIntakeFixture : IAsyncLifetime
         if (_databaseName is null || string.IsNullOrWhiteSpace(_adminConnectionString))
         {
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(
+                Environment.GetEnvironmentVariable("SANTACLAUS_INTAKE_TEST_STORAGE_CONNECTION_STRING")))
+        {
+            await new BlobContainerClient(StorageConnectionString, TransportCheckpointContainerName)
+                .DeleteIfExistsAsync();
         }
 
         var adminBuilder = new SqlConnectionStringBuilder(_adminConnectionString)

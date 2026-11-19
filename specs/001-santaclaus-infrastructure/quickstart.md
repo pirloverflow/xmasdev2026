@@ -327,10 +327,13 @@ cases have not run without the required settings; injected failures do not
 prove recovery from a physical SQL outage, and the orderly restart case does
 not force a process crash between commit and checkpoint.
 
-The transport restart case additionally requires an isolated local Event Hubs
-hub, its existing dedicated consumer group, an existing partition ID, and an
-Azurite connection string. It creates/deletes only a unique test checkpoint
-container and must not be pointed at a production hub or shared consumer group.
+The transport restart case additionally requires a fresh, isolated local Event
+Hubs hub with its dedicated consumer group, an existing partition ID, and an
+Azurite connection string. Use a new empty hub for each run: the recovery tests
+share one unique checkpoint container within a test run, while a later run's
+fresh container would otherwise replay old hub events. The fixture deletes only
+its unique test checkpoint container; it does not create, clear, or delete a
+hub, and must not be pointed at a production hub or shared consumer group.
 
 ```powershell
 $env:SANTACLAUS_INTAKE_TEST_SQL_CONNECTION_STRING = "Server=localhost,1433;User ID=sa;Password=<local-test-password>;Encrypt=False;TrustServerCertificate=True"
