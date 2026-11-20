@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChildrenLetterSubmittedV1",
+  "description": "Evento indipendente dalle implementazioni dei moduli. Solo dati sintetici.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "type",
+    "schemaVersion",
+    "occurredAt",
+    "letterId",
+    "requestId",
+    "correlationId",
+    "causationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "type": "string", "const": "children.letter-submitted.v1" },
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "letterId": { "type": "string", "format": "uuid" },
+    "requestId": { "type": "string", "format": "uuid" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "causationId": { "type": "string", "format": "uuid" },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["childName", "childEmail", "originalText"],
+      "properties": {
+        "childName": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "childEmail": { "type": "string", "format": "email" },
+        "originalText": { "type": "string", "minLength": 1, "pattern": "\\S" }
+      }
+    }
+  }
+}

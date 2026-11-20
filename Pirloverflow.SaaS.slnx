@@ -1,4 +1,5 @@
 <Solution>
+<<<<<<< HEAD
   <Folder Name="/10 Children/">
     <Project Path="src/Children/Pirloverflow.SaaS.Children.Application/Pirloverflow.SaaS.Children.Application.csproj" />
     <Project Path="src/Children/Pirloverflow.SaaS.Children.Contracts/Pirloverflow.SaaS.Children.Contracts.csproj" />
@@ -35,4 +36,6 @@
     <Project Path="tests/Children/Pirloverflow.SaaS.Children.IntegrationTests/Pirloverflow.SaaS.Children.IntegrationTests.csproj" />
     <Project Path="tests/Children/Pirloverflow.SaaS.Children.UnitTests/Pirloverflow.SaaS.Children.UnitTests.csproj" />
   </Folder>
+=======
+>>>>>>> main
 </Solution>

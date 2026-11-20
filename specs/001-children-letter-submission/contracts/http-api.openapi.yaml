@@ -1,0 +1,188 @@
+openapi: 3.1.0
+info:
+  title: Children Letter Submission
+  version: 1.0.0
+  description: |
+    HTTP interno al modulo Children: Blazor Web chiama WebApi.
+    Accesso senza autenticazione, solo per dati sintetici.
+    Nessun endpoint di lettura operativa o chiamata a SantaClaus.
+    I byte JSON dell'evento completo non possono superare 131072.
+    Un invio troppo grande viene rifiutato prima della registrazione.
+security: []
+paths:
+  /api/letters:
+    post:
+      operationId: submitLetter
+      summary: Registra una letterina e la sua pubblicazione affidabile
+      description: |
+        Prima registrazione: 201. Retry della stessa richiesta con gli
+        stessi valori decodificati: 200 con lo stesso body originale.
+        Ordine e formattazione del JSON non contano; il confronto dei
+        valori e' ordinale, senza trimming o normalizzazioni.
+        Chiave riutilizzata con valori diversi: 409.
+        Un nuovo invio volontario usa una nuova chiave, anche con testo identico.
+        Nessun Location viene emesso: questa feature non espone GET di lettura.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: UUID della richiesta volontaria, conservato in tutti i retry.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitLetterRequest'
+            example:
+              childName: Bambino Demo
+              childEmail: bambino@example.invalid
+              text: Caro Babbo Natale, vorrei un trenino di fantasia.
+      responses:
+        '201':
+          description: Letterina e relativo evento registrati durevolmente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionReceipt'
+        '200':
+          description: Conferma originale recuperata per un retry idempotente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionReceipt'
+        '400':
+          description: |
+            JSON non valido, chiave assente/non UUID o campi non conformi.
+            code=validation_failed, outcome=notRegistered.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: |
+            Stessa chiave con dati diversi.
+            code=idempotency_conflict, outcome=conflict.
+            Nessuna modifica o nuova registrazione; non restituire i dati originali.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: |
+            Limite di trasporto superato, nessun troncamento.
+            code=submission_too_large, outcome=notRegistered.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: |
+            Content-Type non supportato.
+            code=unsupported_media_type, outcome=notRegistered.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: |
+            code=submission_unavailable con outcome=notRegistered soltanto
+            dopo rollback certo, oppure code=submission_outcome_unknown
+            con outcome=unknown quando il commit non e' verificabile.
+            Il retry conserva sempre chiave e payload originali.
+            Indisponibilita del solo broker non impedisce il commit outbox.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: |
+            Errore inatteso, registrato nella diagnostica senza dettagli interni.
+            code=unexpected_error, outcome=unknown salvo rollback verificato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  schemas:
+    SubmitLetterRequest:
+      type: object
+      additionalProperties: false
+      required: [childName, childEmail, text]
+      properties:
+        childName:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Nome fittizio obbligatorio; preservare il valore originale.
+        childEmail:
+          type: string
+          format: email
+          description: Email sintetica sintatticamente valida; nessuna verifica o spedizione.
+        text:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Testo originale, senza trimming o troncamento.
+    SubmissionReceipt:
+      type: object
+      additionalProperties: false
+      required: [requestId, letterId, submittedAt, status]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        letterId:
+          type: string
+          format: uuid
+        submittedAt:
+          type: string
+          format: date-time
+          description: Istante UTC della registrazione originale, invariato nei retry.
+        status:
+          type: string
+          const: submitted
+          description: Invio registrato; non approvazione o produzione.
+    Problem:
+      type: object
+      description: |
+        RFC 9457 con estensioni code, traceId, outcome ed eventuali errors/requestId.
+        Non includere payload, credenziali, stack trace o dati della letterina.
+        Risposte perse e timeout sono sempre esito ignoto per il client.
+      required: [type, title, status, code, traceId, outcome]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+          enum:
+            - validation_failed
+            - idempotency_conflict
+            - submission_too_large
+            - unsupported_media_type
+            - submission_unavailable
+            - submission_outcome_unknown
+            - unexpected_error
+        traceId:
+          type: string
+        outcome:
+          type: string
+          enum: [notRegistered, conflict, unknown]
+        requestId:
+          type: string
+          format: uuid
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string

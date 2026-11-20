@@ -1,5 +1,6 @@
 #:sdk Aspire.AppHost.Sdk@13.6.5
 #:property AspireUseCliBundle=true
+<<<<<<< HEAD
 // File-based AppHost package directives carry their own pinned versions.
 #:property ManagePackageVersionsCentrally=false
 #:package Aspire.Hosting.SqlServer@13.6.5
@@ -212,3 +213,9 @@ static void AddApplicationPropertyRule(
         }
     });
 }
+=======
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.Build().Run();
+>>>>>>> main
