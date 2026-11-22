@@ -45,6 +45,7 @@ public sealed class SubmitLetterTests
     [Theory]
     [InlineData(SubmissionCommitOutcome.RolledBack, SubmissionResultKind.RolledBack)]
     [InlineData(SubmissionCommitOutcome.Unknown, SubmissionResultKind.Unknown)]
+    [InlineData(SubmissionCommitOutcome.Conflict, SubmissionResultKind.Conflict)]
     public async Task Handle_does_not_return_a_receipt_when_commit_is_not_confirmed(
         SubmissionCommitOutcome outcome,
         SubmissionResultKind expectedKind)
@@ -58,6 +59,41 @@ public sealed class SubmitLetterTests
         Assert.Null(result.LetterId);
         Assert.Null(result.EventId);
         Assert.Null(result.SubmittedAtUtc);
+    }
+
+    [Fact]
+    public async Task Handle_returns_validation_errors_without_serializing_or_committing()
+    {
+        var store = new RecordingStore();
+        var serializer = new RecordingSerializer();
+        var handler = CreateHandler(store, serializer);
+        var request = new SubmitLetterRequest
+        {
+            ChildName = " ",
+            ChildEmail = "not-an-email",
+            Text = ""
+        };
+
+        var result = await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
+
+        Assert.Equal(SubmissionResultKind.Invalid, result.Kind);
+        Assert.Equal(
+            new[] { "childEmail", "childName", "text" },
+            result.Errors!.Keys.Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(0, store.CommitCount);
+        Assert.Null(serializer.Event);
+    }
+
+    [Fact]
+    public async Task Handle_returns_too_large_when_event_serialization_exceeds_the_limit()
+    {
+        var store = new RecordingStore();
+        var handler = CreateHandler(store, new TooLargeSerializer());
+
+        var result = await handler.HandleAsync(Guid.NewGuid(), ValidRequest(), CancellationToken.None);
+
+        Assert.Equal(SubmissionResultKind.TooLarge, result.Kind);
+        Assert.Equal(0, store.CommitCount);
     }
 
     [Fact]
@@ -116,7 +152,7 @@ public sealed class SubmitLetterTests
         Assert.Null(serializer.Event);
     }
 
-    private static SubmitLetterHandler CreateHandler(RecordingStore store, RecordingSerializer serializer) =>
+    private static SubmitLetterHandler CreateHandler(RecordingStore store, ISubmissionEventSerializer serializer) =>
         new(store, serializer, new FixedTimeProvider(SubmittedAt));
 
     private static SubmitLetterRequest ValidRequest() => new()
@@ -156,7 +192,7 @@ public sealed class SubmitLetterTests
         }
     }
 
-    private sealed class RecordingSerializer : IIntegrationEventSerializer
+    private sealed class RecordingSerializer : ISubmissionEventSerializer
     {
         public ChildrenLetterSubmittedV1? Event { get; private set; }
 
@@ -165,6 +201,12 @@ public sealed class SubmitLetterTests
             Event = integrationEvent;
             return new SerializedIntegrationEvent("serialized-event"u8.ToArray(), null, null);
         }
+    }
+
+    private sealed class TooLargeSerializer : ISubmissionEventSerializer
+    {
+        public SerializedIntegrationEvent Serialize(ChildrenLetterSubmittedV1 integrationEvent) =>
+            throw new IntegrationEventTooLargeException();
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider

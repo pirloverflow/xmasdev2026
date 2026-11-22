@@ -1,10 +1,10 @@
 # Quickstart: Children - Invio delle letterine
 
-Questa guida descrive la verifica dopo la revisione implementativa CES.
-I progetti esistono, ma il runtime corrente usa ancora il vecchio ambiente:
-eseguire prima le attivita CES di tasks.md. I comandi non avviano SantaClaus
-e non creano risorse Azure. Non sono stati eseguiti durante questa revisione
-documentale e non attestano un flusso CES gia' funzionante.
+Questa guida descrive il flusso Children aggiornato per Azure SQL e CES.
+AppHost, migrazioni e fixture richiedono risorse Azure preesistenti e dedicate;
+non avviano SantaClaus e non creano risorse. Le verifiche CES end-to-end con
+Event Hubs reale restano da eseguire con la configurazione test descritta qui:
+la compilazione del probe e i test senza Azure non certificano la consegna CES.
 
 Riferimenti: [piano](plan.md), [modello dati](data-model.md),
 [contratto HTTP](contracts/http-api.openapi.yaml),
@@ -33,6 +33,10 @@ Riferimenti: [piano](plan.md), [modello dati](data-model.md),
   (`SqlServer`) e migrations (`SqlServerMigrations`); quest'ultima va esposta
   solo alla risorsa migrations con alias locale `SqlServer`. Connection
   string, credenziali e configurazione hub/probe non vanno committate.
+  Configurare inoltre il parametro non segreto `eventHubNamespace` e il
+  parametro segreto `cesMasterKeyPassword`, esposto soltanto alla risorsa
+  migrations e usato per creare la master key solo se il database non ne
+  possiede gia' una.
   Per i test, database e hub sono univoci per run, non risorse condivise
   con la demo.
 - SQL Server Linux ed Event Hubs emulator non sono sostituti validi
@@ -40,6 +44,49 @@ Riferimenti: [piano](plan.md), [modello dati](data-model.md),
 - Certificato HTTPS di sviluppo attendibile, se richiesto dal browser:
   `dotnet dev-certs https --trust`.
 - Solo dati sintetici, inclusi gli indirizzi email. Non usare dati reali.
+
+### Configurazione della fixture Azure
+
+Prima di eseguire IntegrationTests o EndToEndTests, configurare le seguenti
+variabili nell'ambiente del processo di test, senza salvarle nella repository:
+
+| Variabile | Contenuto |
+|-----------|-----------|
+| `CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION` | Conferma letterale `I_CONFIRM_THE_CHILDREN_SQL_AND_EVENT_HUB_ARE_DEDICATED_TO_THIS_TEST_RUN`, solo dopo aver verificato l'ownership |
+| `CHILDREN_TEST_AZURE_SUBSCRIPTION_ID` / `CHILDREN_TEST_AZURE_TENANT_ID` | Subscription e tenant attesi; devono coincidere con `az account show` |
+| `CHILDREN_TEST_EXISTING_SQL_SERVER_NAME` / `CHILDREN_TEST_EXISTING_SQL_SERVER_RESOURCE_GROUP` | Nome e resource group del logical server Azure SQL esistente |
+| `CHILDREN_TEST_EVENT_HUB_NAMESPACE` | Namespace Event Hubs dedicato alla run |
+| `CHILDREN_TEST_SQL_RUNTIME_CONNECTION` | Connessione del principal WebApi, con soli permessi runtime |
+| `CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION` | Connessione del principal privilegiato per migrazioni/CES |
+| `CHILDREN_TEST_SQL_PROBE_CONNECTION` | Connessione di un principal test distinto, limitato a snapshot e fault injection |
+| `CHILDREN_TEST_CES_MASTER_KEY_PASSWORD` | Segreto usato solo se la migration deve creare una master key mancante |
+| `CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING` | Credenziale receiver del probe, con Data Receiver sull'hub dedicato |
+
+Le tre connessioni SQL devono appartenere a principal distinti. La fixture
+verifica i valori attesi di subscription/tenant, rimuove le variabili
+`CHILDREN_TEST_*` dall'ambiente dei processi Aspire e passa solo la
+configurazione necessaria alle rispettive risorse. La credenziale Event Hubs
+del probe resta nel processo di test e non viene inoltrata all'AppHost, Web o
+WebApi. Non passare segreti come argomenti CLI, non scriverli nei log e non
+copiarli nello snapshot temporaneo dei sorgenti.
+
+### Gate fail-closed per l'ambiente Azure
+
+Prima di avviare l'AppHost, una migration o una fixture, verificare che
+il contesto Azure attivo punti al tenant e alla subscription previsti;
+che il logical server e il database `saas` esistano e siano dedicati alla
+run; che l'Event Hubs Standard, l'hub `children-letter-submitted-v1` e il
+consumer group `children-probe` esistano e siano dedicati alla run; e che
+l'ownership di ciascuna risorsa sia verificabile. Verificare anche la
+raggiungibilita dell'endpoint pubblico, i ruoli Data Sender/Receiver delle
+identita distinte, il principal privilegiato per migrations/configurazione
+e le due connessioni esterne separate per runtime e migrations.
+
+Se un prerequisito manca o l'ownership non e' dimostrabile, interrompere
+la run prima di applicare migration, inviare richieste o eseguire fault
+injection. Il controllo deve fallire esplicitamente: non creare risorse,
+non assegnare ruoli automaticamente e non ripiegare su container SQL,
+emulatori o credenziali condivise.
 
 ## Preparazione e controlli automatici
 

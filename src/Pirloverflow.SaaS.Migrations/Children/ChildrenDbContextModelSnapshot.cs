@@ -182,10 +182,9 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("OccurredAtUtc")
                     .HasColumnType("datetimeoffset");
 
-                b.Property<byte[]>("PayloadUtf8")
+                b.Property<string>("PayloadJson")
                     .IsRequired()
-                    .HasMaxLength(131072)
-                    .HasColumnType("varbinary(max)");
+                    .HasColumnType("nvarchar(max)");
 
                 b.Property<Guid>("RequestId")
                     .HasColumnType("uniqueidentifier")

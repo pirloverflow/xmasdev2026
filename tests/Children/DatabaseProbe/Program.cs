@@ -8,7 +8,7 @@ var connectionString = builder.Configuration.GetConnectionString("SqlServer")
     ?? throw new InvalidOperationException("The SqlServer connection string is required.");
 builder.Services.AddDbContextFactory<ChildrenDbContext>(options =>
     options.UseSqlServer(connectionString, sql => sql
-        .MigrationsHistoryTable("__EFMigrationsHistory_Children", "dbo")
+        .MigrationsHistoryTable("ChildrenEfMigrationsHistory", "dbo")
         .MigrationsAssembly("Pirloverflow.SaaS.Migrations")));
 
 var app = builder.Build();
@@ -42,7 +42,7 @@ app.MapGet(
                 N'ChildrenLetters',
                 N'ChildrenSubmissionRequests',
                 N'ChildrenIntegrationEvents',
-                N'__EFMigrationsHistory_Children')
+                N'ChildrenEfMigrationsHistory')
             ORDER BY TABLE_NAME
             """;
         await using var reader = await tablesCommand.ExecuteReaderAsync(cancellationToken);

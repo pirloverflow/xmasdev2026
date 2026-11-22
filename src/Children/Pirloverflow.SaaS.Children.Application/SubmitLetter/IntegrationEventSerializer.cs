@@ -6,7 +6,7 @@ using Pirloverflow.SaaS.Children.IntegrationEvents;
 
 namespace Pirloverflow.SaaS.Children.Application.SubmitLetter;
 
-public sealed class IntegrationEventSerializer : IIntegrationEventSerializer
+public sealed class IntegrationEventSerializer : ISubmissionEventSerializer
 {
     public const int MaximumPayloadBytes = 131072;
     private const string UtcFormat = "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'";

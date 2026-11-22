@@ -96,10 +96,11 @@ public sealed class ArchitectureTests
     {
         var appHost = File.ReadAllText(Path.Combine(Root, "src", "Pirloverflow.SaaS.AppHost", "apphost.cs"));
         Assert.Equal(4, Regex.Matches(appHost, "AddCSharpApp\\(").Count);
-        Assert.Single(Regex.Matches(appHost, "\\.WithDataVolume\\(").Cast<Match>());
+        Assert.Single(Regex.Matches(appHost, "\\.AddDatabase\\(").Cast<Match>());
+        Assert.Contains(".AsExisting(existingSqlServerName, existingSqlServerResourceGroup)", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("AddProject(", appHost, StringComparison.Ordinal);
-        Assert.Contains(".WaitFor(childrenMigrations)", appHost, StringComparison.Ordinal);
-        Assert.Contains(".WaitFor(santaMigrations)", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WaitForCompletion(childrenMigrations)", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WaitForCompletion(santaMigrations)", appHost, StringComparison.Ordinal);
         Assert.Contains("children-letters", appHost, StringComparison.Ordinal);
     }
 

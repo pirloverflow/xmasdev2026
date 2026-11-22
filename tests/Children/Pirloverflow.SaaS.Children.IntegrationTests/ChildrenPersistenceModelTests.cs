@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Pirloverflow.SaaS.Children.Infrastructure;
 using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 
@@ -6,6 +9,22 @@ namespace Pirloverflow.SaaS.Children.IntegrationTests;
 
 public sealed class ChildrenPersistenceModelTests
 {
+    [Fact]
+    public void Migrations_create_children_tables_once_and_match_the_runtime_model()
+    {
+        using var context = CreateContext();
+        var assembly = context.GetService<IMigrationsAssembly>();
+        var createdTables = assembly.Migrations.Values
+            .Select(migration => assembly.CreateMigration(migration, context.Database.ProviderName!))
+            .SelectMany(migration => migration.UpOperations)
+            .OfType<CreateTableOperation>()
+            .ToArray();
+
+        Assert.Single(createdTables, table => table.Name == "ChildrenLetters");
+        Assert.Single(createdTables, table => table.Name == "ChildrenIntegrationEvents");
+        Assert.False(context.Database.HasPendingModelChanges());
+    }
+
     [Fact]
     public void Model_maps_children_records_to_dbo_with_required_constraints()
     {
@@ -32,7 +51,7 @@ public sealed class ChildrenPersistenceModelTests
         Assert.Equal("nvarchar(max)", integrationEvent.FindProperty(nameof(IntegrationEventRecord.PayloadJson))!.GetColumnType());
         Assert.All(integrationEvent.GetForeignKeys(), foreignKey =>
             Assert.Equal(DeleteBehavior.NoAction, foreignKey.DeleteBehavior));
-        Assert.DoesNotContain(
+        Assert.Contains(
             model.GetEntityTypes(),
             entityType => entityType.GetTableName() == "ChildrenOutboxDeliveries");
     }
@@ -62,7 +81,9 @@ public sealed class ChildrenPersistenceModelTests
     private static ChildrenDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<ChildrenDbContext>()
-            .UseSqlServer("Server=(local);Database=Children;Trusted_Connection=True;TrustServerCertificate=True")
+            .UseSqlServer(
+                "Server=(local);Database=Children;Trusted_Connection=True;TrustServerCertificate=True",
+                sql => sql.MigrationsAssembly("Pirloverflow.SaaS.Migrations"))
             .Options;
         return new ChildrenDbContext(options);
     }

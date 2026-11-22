@@ -33,7 +33,7 @@ public static class InfrastructureHelper
 
         services.AddDbContextFactory<ChildrenDbContext>(options =>
             options.UseSqlServer(connectionString, sql => sql
-                .MigrationsHistoryTable("__EFMigrationsHistory_Children", "dbo")
+                .MigrationsHistoryTable("ChildrenEfMigrationsHistory", "dbo")
                 .MigrationsAssembly("Pirloverflow.SaaS.Migrations")));
         services.AddSingleton<IIntegrationEventSerializer, ChildrenIntegrationEventSerializer>();
         services.AddSingleton<IEventHubsCapacityProbe, EventHubsCapacityProbe>();
@@ -41,6 +41,7 @@ public static class InfrastructureHelper
         services.AddScoped<SubmitLetterV2Handler>();
         services.AddHostedService<ChildrenEventHubsDispatcher>();
         services.AddHostedService<ChildrenReplayCoordinator>();
+        services.AddScoped<ChildrenCesReadiness>();
 
         return services;
     }

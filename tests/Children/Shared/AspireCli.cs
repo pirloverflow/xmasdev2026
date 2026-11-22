@@ -1,10 +1,75 @@
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace Pirloverflow.SaaS.Children.Testing;
 
 public sealed class AspireCli(string workingDirectory, string appHostPath)
 {
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(5);
+    private const string OwnershipConfirmation =
+        "I_CONFIRM_THE_CHILDREN_SQL_AND_EVENT_HUB_ARE_DEDICATED_TO_THIS_TEST_RUN";
+
+    public static void ValidateAzureTestEnvironment()
+    {
+        var confirmation = GetRequiredEnvironmentVariable("CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION");
+        if (!string.Equals(confirmation, OwnershipConfirmation, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Set CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION only after verifying the SQL database and Event Hub are dedicated to this test run.");
+        }
+
+        foreach (var name in new[]
+        {
+            "CHILDREN_TEST_AZURE_SUBSCRIPTION_ID",
+            "CHILDREN_TEST_AZURE_TENANT_ID",
+            "CHILDREN_TEST_EXISTING_SQL_SERVER_NAME",
+            "CHILDREN_TEST_EXISTING_SQL_SERVER_RESOURCE_GROUP",
+            "CHILDREN_TEST_EVENT_HUB_NAMESPACE",
+            "CHILDREN_TEST_SQL_RUNTIME_CONNECTION",
+            "CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION",
+            "CHILDREN_TEST_SQL_PROBE_CONNECTION",
+            "CHILDREN_TEST_CES_MASTER_KEY_PASSWORD",
+            "CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING"
+        })
+        {
+            _ = GetRequiredEnvironmentVariable(name);
+        }
+
+        var runtimeConnection = GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_RUNTIME_CONNECTION");
+        var migrationsConnection = GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION");
+        var probeConnection = GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_PROBE_CONNECTION");
+        if (string.Equals(runtimeConnection, migrationsConnection, StringComparison.Ordinal)
+            || string.Equals(runtimeConnection, probeConnection, StringComparison.Ordinal)
+            || string.Equals(migrationsConnection, probeConnection, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Runtime, migrations, and test-probe SQL connections must use distinct principals.");
+        }
+    }
+
+    public async Task VerifyAzureContextAsync(CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(
+            "az",
+            ["account", "show", "--output", "json", "--only-show-errors"],
+            CommandTimeout,
+            cancellationToken);
+        using var account = JsonDocument.Parse(result.StandardOutput);
+        var subscriptionId = account.RootElement.GetProperty("id").GetString();
+        var tenantId = account.RootElement.GetProperty("tenantId").GetString();
+        if (!string.Equals(
+                subscriptionId,
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_AZURE_SUBSCRIPTION_ID"),
+                StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(
+                tenantId,
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_AZURE_TENANT_ID"),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "The active Azure CLI tenant or subscription does not match the confirmed test resources.");
+        }
+    }
 
     public async Task VerifyVersionAsync(CancellationToken cancellationToken)
     {
@@ -21,7 +86,8 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
             "aspire",
             ["start", "--apphost", appHostPath, "--isolated", "--non-interactive", "--nologo"],
             CommandTimeout,
-            cancellationToken);
+            cancellationToken,
+            environment: GetAppHostEnvironment());
 
     public Task BuildProjectAsync(string projectPath, CancellationToken cancellationToken) =>
         RunAsync(
@@ -83,7 +149,8 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
         CancellationToken cancellationToken,
-        bool allowNonZeroExit = false)
+        bool allowNonZeroExit = false,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var startInfo = new ProcessStartInfo(executable)
         {
@@ -93,6 +160,21 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
             UseShellExecute = false,
             CreateNoWindow = true
         };
+        foreach (var name in startInfo.Environment.Keys
+                     .Where(name => name.StartsWith("CHILDREN_TEST_", StringComparison.OrdinalIgnoreCase))
+                     .ToArray())
+        {
+            startInfo.Environment.Remove(name);
+        }
+
+        if (environment is not null)
+        {
+            foreach (var (name, value) in environment)
+            {
+                startInfo.Environment[name] = value;
+            }
+        }
+
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
@@ -154,4 +236,28 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
     }
 
     private sealed record CommandResult(string StandardOutput, int ExitCode);
+
+    private static Dictionary<string, string> GetAppHostEnvironment() =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Parameters__existingSqlServerName"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_EXISTING_SQL_SERVER_NAME"),
+            ["Parameters__existingSqlServerResourceGroup"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_EXISTING_SQL_SERVER_RESOURCE_GROUP"),
+            ["Parameters__eventHubNamespace"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_EVENT_HUB_NAMESPACE"),
+            ["Parameters__cesMasterKeyPassword"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_CES_MASTER_KEY_PASSWORD"),
+            ["ConnectionStrings__SqlServer"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_RUNTIME_CONNECTION"),
+            ["ConnectionStrings__SqlServerMigrations"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION"),
+            ["ConnectionStrings__ChildrenTestProbe"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_PROBE_CONNECTION")
+        };
+
+    private static string GetRequiredEnvironmentVariable(string name) =>
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name))
+            ? Environment.GetEnvironmentVariable(name)!
+            : throw new InvalidOperationException($"The required test setting '{name}' is not configured.");
 }

@@ -5,6 +5,7 @@ using Pirloverflow.SaaS.Children.Testing;
 
 namespace Pirloverflow.SaaS.Children.IntegrationTests;
 
+[Collection(AspireFixtureCollection.Name)]
 public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFixture<AspireFixture>
 {
     [Fact]

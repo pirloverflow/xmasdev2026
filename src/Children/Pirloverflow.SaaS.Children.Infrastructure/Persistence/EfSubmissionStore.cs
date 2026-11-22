@@ -6,7 +6,9 @@ using Pirloverflow.SaaS.Children.Domain.Letters;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 
-public sealed class EfSubmissionStore(IDbContextFactory<ChildrenDbContext> contextFactory) : ISubmissionStore
+public sealed class EfSubmissionStore(
+    IDbContextFactory<ChildrenDbContext> contextFactory,
+    ChildrenCesReadiness cesReadiness) : ISubmissionStore
 {
     public async Task<StoredSubmission?> FindByRequestIdAsync(
         Guid requestId,
@@ -34,6 +36,11 @@ public sealed class EfSubmissionStore(IDbContextFactory<ChildrenDbContext> conte
         try
         {
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+            if (!await cesReadiness.IsReadyAsync(context, cancellationToken))
+            {
+                return SubmissionCommitOutcome.RolledBack;
+            }
+
             context.Letters.Add(new LetterRecord
             {
                 LetterId = Guid.Parse(submission.LetterId.Value),

@@ -10,7 +10,7 @@ namespace Pirloverflow.SaaS.Children.Application.SubmitLetter;
 
 public sealed class SubmitLetterHandler(
     ISubmissionStore store,
-    IIntegrationEventSerializer serializer,
+    ISubmissionEventSerializer serializer,
     TimeProvider timeProvider)
 {
     public async Task<SubmissionResult> HandleAsync(

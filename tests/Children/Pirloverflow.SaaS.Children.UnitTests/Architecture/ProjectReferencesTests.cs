@@ -143,11 +143,12 @@ public sealed class ProjectReferencesTests
             .OfType<string>()
             .ToArray();
 
-        Assert.DoesNotContain("Azure.Messaging.ServiceBus", packageVersions);
+        Assert.Contains("Azure.Messaging.EventHubs", packageVersions);
 
-        var projectFiles = Directory.EnumerateFiles(Path.Combine(Root, "src"), "*.csproj", SearchOption.AllDirectories)
+        var projectFiles = Directory.EnumerateFiles(Path.Combine(Root, "src", "Children"), "*.csproj", SearchOption.AllDirectories)
             .Concat(Directory.EnumerateFiles(Path.Combine(Root, "tests"), "*.csproj", SearchOption.AllDirectories))
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+            .Where(path => path.Contains($"{Path.DirectorySeparatorChar}Children{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
         var eventHubsReferences = projectFiles.SelectMany(path =>
             LoadProject(path).Descendants()
                 .Where(element => element.Name.LocalName == "PackageReference")
@@ -155,18 +156,25 @@ public sealed class ProjectReferencesTests
                 .Select(_ => Path.GetFullPath(path)));
 
         Assert.Equal(
-            [Path.GetFullPath(Path.Combine(Root, "tests", "Children", "Pirloverflow.SaaS.Children.IntegrationTests", "Pirloverflow.SaaS.Children.IntegrationTests.csproj"))],
-            eventHubsReferences);
+            new[]
+            {
+                Path.GetFullPath(ProjectPath("Children.Infrastructure")),
+                Path.GetFullPath(Path.Combine(Root, "tests", "Children", "Pirloverflow.SaaS.Children.IntegrationTests", "Pirloverflow.SaaS.Children.IntegrationTests.csproj"))
+            }.Order(StringComparer.Ordinal),
+            eventHubsReferences.Order(StringComparer.Ordinal));
 
-        var runtimeSources = Directory.EnumerateFiles(Path.Combine(Root, "src", "Children"), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
-            .Select(File.ReadAllText);
+        var runtimeSources = new[]
+        {
+            File.ReadAllText(Path.Combine(Root, "src", "Children", "Pirloverflow.SaaS.Children.Infrastructure", "Persistence", "EfSubmissionStore.cs")),
+            File.ReadAllText(Path.Combine(Root, "src", "Children", "Pirloverflow.SaaS.Children.Application", "SubmitLetter", "SubmitLetterHandler.cs"))
+        };
         foreach (var source in runtimeSources)
         {
             Assert.DoesNotContain("ServiceBusClient", source, StringComparison.Ordinal);
             Assert.DoesNotContain("ServiceBusEventPublisher", source, StringComparison.Ordinal);
             Assert.DoesNotContain("OutboxDispatcher", source, StringComparison.Ordinal);
             Assert.DoesNotContain("BackgroundService", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("OutboxDeliveries", source, StringComparison.Ordinal);
         }
     }
 

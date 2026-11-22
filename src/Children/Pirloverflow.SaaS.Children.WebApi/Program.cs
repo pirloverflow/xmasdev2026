@@ -14,6 +14,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddChildrenInfrastructure(builder.Configuration);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddSafeExceptionHandling();
+builder.Services.AddSingleton<ISubmissionEventSerializer, IntegrationEventSerializer>();
 builder.Services.AddScoped<ISubmissionStore, EfSubmissionStore>();
 builder.Services.AddScoped<SubmitLetterHandler>();
 builder.Services.AddHealthChecks()

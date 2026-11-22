@@ -113,7 +113,7 @@ public sealed class ChildrenReplayTests
             RequestId = Guid.NewGuid(),
             EventType = "children.letter-submitted.v2",
             OccurredAtUtc = DateTimeOffset.Parse("2026-11-17T10:00:00Z"),
-            PayloadUtf8 = body
+            PayloadJson = System.Text.Encoding.UTF8.GetString(body)
         };
 
         Assert.True(ChildrenEventPayloadValidator.IsValid(integrationEvent));

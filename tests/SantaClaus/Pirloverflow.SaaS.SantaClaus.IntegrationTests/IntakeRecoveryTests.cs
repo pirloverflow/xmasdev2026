@@ -1174,7 +1174,7 @@ public sealed class ChildrenReplaySqlIntegrationTests(SqlServerIntakeFixture fix
             RequestId = requestId,
             EventType = "children.letter-submitted.v2",
             OccurredAtUtc = occurredAtUtc,
-            PayloadUtf8 = payload
+            PayloadJson = System.Text.Encoding.UTF8.GetString(payload)
         });
         context.OutboxDeliveries.Add(new OutboxDeliveryRecord
         {

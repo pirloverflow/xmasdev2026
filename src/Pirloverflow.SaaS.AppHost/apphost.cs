@@ -2,7 +2,6 @@
 #:property AspireUseCliBundle=true
 // File-based AppHost package directives carry their own pinned versions.
 #:property ManagePackageVersionsCentrally=false
-#:package Aspire.Hosting.SqlServer@13.6.5
 #:package Aspire.Hosting.Azure.Sql@13.6.5
 #:package Aspire.Hosting.Azure.ServiceBus@13.6.5
 #:package Aspire.Hosting.Azure.EventHubs@13.6.5
@@ -13,10 +12,16 @@ using Aspire.Hosting.Azure;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
-var sqlServer = builder.AddSqlServer("sql")
-    .WithImageTag("2025-latest")
-    .WithDataVolume();
-var database = sqlServer.AddDatabase("SqlServer", "santaclaus");
+var existingSqlServerName = builder.AddParameter("existingSqlServerName");
+var existingSqlServerResourceGroup = builder.AddParameter("existingSqlServerResourceGroup");
+var eventHubNamespace = builder.AddParameter("eventHubNamespace");
+var cesMasterKeyPassword = builder.AddParameter("cesMasterKeyPassword", secret: true);
+var runtimeSqlConnection = builder.AddConnectionString("SqlServer");
+var migrationsSqlConnection = builder.AddConnectionString("SqlServerMigrations");
+
+var sql = builder.AddAzureSqlServer("sql")
+    .AsExisting(existingSqlServerName, existingSqlServerResourceGroup);
+_ = sql.AddDatabase("saas");
 
 var eventHubs = builder.AddAzureEventHubs("eventhubs")
     .RunAsEmulator();
@@ -87,8 +92,9 @@ var childrenMigrations = builder.AddExecutable(
         @"src\Pirloverflow.SaaS.Migrations\Pirloverflow.SaaS.Migrations.csproj",
         "--context",
         "Pirloverflow.SaaS.Children.Infrastructure.ChildrenDbContext")
-    .WithReference(database)
-    .WaitFor(database);
+    .WithReference(migrationsSqlConnection, "SqlServer")
+    .WithEnvironment("CES_EVENT_HUB_NAMESPACE", eventHubNamespace)
+    .WithEnvironment("CES_MASTER_KEY_PASSWORD", cesMasterKeyPassword);
 var santaMigrations = builder.AddExecutable(
         "santaclaus-migrations",
         "dotnet",
@@ -102,13 +108,14 @@ var santaMigrations = builder.AddExecutable(
         @"src\Pirloverflow.SaaS.Migrations\Pirloverflow.SaaS.Migrations.csproj",
         "--context",
         "Pirloverflow.SaaS.SantaClaus.Infrastructure.SantaClausDbContext")
-    .WithReference(database)
+    .WithReference(migrationsSqlConnection, "SqlServer")
     .WaitForCompletion(childrenMigrations);
 
 var childrenWebApi = builder.AddCSharpApp(
         "children-webapi",
         @"..\Children\Pirloverflow.SaaS.Children.WebApi\Pirloverflow.SaaS.Children.WebApi.csproj")
-    .WithReference(database)
+    .WithReference(runtimeSqlConnection, "SqlServer")
+    .WithEnvironment("CES_EVENT_HUB_NAMESPACE", eventHubNamespace)
     .WithReference(childrenLetters)
     .WaitForCompletion(childrenMigrations)
     .WithEnvironment("Children__UseLocalTransports", "true")
@@ -145,7 +152,7 @@ builder.AddCSharpApp(
 var santaWebApi = builder.AddCSharpApp(
         "santaclaus-webapi",
         @"..\SantaClaus\Pirloverflow.SaaS.SantaClaus.WebApi\Pirloverflow.SaaS.SantaClaus.WebApi.csproj")
-    .WithReference(database)
+    .WithReference(runtimeSqlConnection, "SqlServer")
     .WithReference(childrenLetters)
     .WithReference(checkpointContainer)
     .WithReference(serviceBus)

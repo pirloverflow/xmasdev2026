@@ -2,10 +2,13 @@ using Pirloverflow.SaaS.Children.IntegrationEvents;
 
 namespace Pirloverflow.SaaS.Children.Application.Abstractions;
 
-public interface IIntegrationEventSerializer
+public interface ISubmissionEventSerializer
 {
     SerializedIntegrationEvent Serialize(ChildrenLetterSubmittedV1 integrationEvent);
+}
 
+public interface IIntegrationEventSerializer : ISubmissionEventSerializer
+{
     SerializedIntegrationEvent Serialize(ChildrenLetterSubmittedV2 integrationEvent);
 }
 

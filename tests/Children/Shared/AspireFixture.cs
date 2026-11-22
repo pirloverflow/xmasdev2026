@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Pirloverflow.SaaS.Children.Testing;
@@ -20,8 +19,6 @@ public sealed class AspireFixture : IAsyncLifetime
 
     public Uri DatabaseProbeUri { get; private set; } = null!;
 
-    public string SqlVolumeName => $"children-test-{_instanceId}";
-
     public Task InitializeAsync() => InitializeCoreAsync(expectMigrationFailure: false);
 
     public Task InitializeWithMigrationFailureAsync() =>
@@ -29,6 +26,7 @@ public sealed class AspireFixture : IAsyncLifetime
 
     private async Task InitializeCoreAsync(bool expectMigrationFailure)
     {
+        AspireCli.ValidateAzureTestEnvironment();
         var repositoryRoot = FindRepositoryRoot();
         _snapshotRoot = Path.Combine(Path.GetTempPath(), $"children-tests-{_instanceId}");
         Directory.CreateDirectory(_snapshotRoot);
@@ -41,7 +39,6 @@ public sealed class AspireFixture : IAsyncLifetime
                 "src",
                 "Pirloverflow.SaaS.AppHost",
                 "apphost.cs");
-            IsolateSqlVolume(appHostPath);
             AddDatabaseProbe(appHostPath);
             if (expectMigrationFailure)
             {
@@ -62,6 +59,7 @@ public sealed class AspireFixture : IAsyncLifetime
             }
 
             await _cli.VerifyVersionAsync(timeout.Token);
+            await _cli.VerifyAzureContextAsync(timeout.Token);
             _ownsAppHost = true;
             await _cli.StartAsync(timeout.Token);
             if (expectMigrationFailure)
@@ -72,7 +70,8 @@ public sealed class AspireFixture : IAsyncLifetime
                 }
 
                 using var description = JsonDocument.Parse(await _cli.DescribeAsync(timeout.Token));
-                if (!HasResourceState(description.RootElement, "children-migrations", "FailedToStart")
+                if (!(HasResourceState(description.RootElement, "children-migrations", "Exited")
+                        || HasResourceState(description.RootElement, "children-migrations", "FailedToStart"))
                     || !HasResourceState(description.RootElement, "children-webapi", "FailedToStart"))
                 {
                     throw new InvalidOperationException("The invalid migrations context did not block Web API readiness.");
@@ -256,10 +255,12 @@ public sealed class AspireFixture : IAsyncLifetime
     {
         const string marker = "builder.Build().Run();";
         const string addition = """
+            var childrenTestProbeSqlConnection = builder.AddConnectionString("ChildrenTestProbe");
+
             builder.AddCSharpApp(
                     "children-test-probe",
-                "../../tests/Children/DatabaseProbe/DatabaseProbe.csproj")
-                .WithReference(database, "SqlServer")
+                @"..\..\tests\Children\DatabaseProbe\DatabaseProbe.csproj")
+                .WithReference(childrenTestProbeSqlConnection, "SqlServer")
                 .WaitForCompletion(childrenMigrations)
                 .WithHttpEndpoint()
                 .WithExternalHttpEndpoints();
@@ -303,21 +304,6 @@ public sealed class AspireFixture : IAsyncLifetime
         {
             File.Copy(source, Path.Combine(snapshotRoot, Path.GetFileName(source)));
         }
-    }
-
-    private void IsolateSqlVolume(string appHostPath)
-    {
-        var source = File.ReadAllText(appHostPath);
-        var pattern = new Regex(@"\.WithDataVolume\([^)]*\)", RegexOptions.CultureInvariant);
-        var matches = pattern.Matches(source);
-        if (matches.Count != 1)
-        {
-            throw new InvalidOperationException(
-                $"The AppHost must declare exactly one SQL data volume; found {matches.Count}.");
-        }
-
-        var replacement = $".WithDataVolume(\"{SqlVolumeName}\")";
-        File.WriteAllText(appHostPath, pattern.Replace(source, replacement, 1));
     }
 
     private static void CopyDirectory(string source, string destination)

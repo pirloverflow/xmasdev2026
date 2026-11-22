@@ -8,7 +8,23 @@ public sealed class OutboxDeliveryRecord
 
     public long AttemptCount { get; set; }
 
-    public DateTimeOffset NextAttemptAtUtc { get; set; }
+    public int AttemptNumber { get; set; }
+
+    public int RetryCycle { get; set; } = 1;
+
+    public int CycleAttemptCount { get; set; }
+
+    public DateTimeOffset? CycleStartedAtUtc { get; set; }
+
+    public DateTimeOffset? CycleDeadlineUtc { get; set; }
+
+    public string? RetryPolicySnapshot { get; set; }
+
+    public string? FailureClass { get; set; }
+
+    public string? FailureConfigurationRevision { get; set; }
+
+    public DateTimeOffset? NextAttemptAtUtc { get; set; }
 
     public Guid? LeaseId { get; set; }
 

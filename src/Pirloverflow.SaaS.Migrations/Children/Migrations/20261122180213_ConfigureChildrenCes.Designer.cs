@@ -3,6 +3,7 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Pirloverflow.SaaS.Children.Infrastructure;
 
@@ -11,14 +12,11 @@ using Pirloverflow.SaaS.Children.Infrastructure;
 namespace Pirloverflow.SaaS.Migrations.Children.Migrations;
 
 [DbContext(typeof(ChildrenDbContext))]
-partial class ChildrenDbContextModelSnapshot : ModelSnapshot
+[Migration("20261122180213_ConfigureChildrenCes")]
+partial class _20261122180213_ConfigureChildrenCes
 {
-    // If you encounter a merge conflict in the line below, it means you need to
-    // discard one of the migration branches and recreate its migrations on top of
-    // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261119212032_ChildrenCesCutover";
-
-    protected override void BuildModel(ModelBuilder modelBuilder)
+    /// <inheritdoc />
+    protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder

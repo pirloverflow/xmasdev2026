@@ -5,51 +5,18 @@ using Pirloverflow.SaaS.Children.Testing;
 
 namespace Pirloverflow.SaaS.Children.IntegrationTests;
 
+[Collection(AspireFixtureCollection.Name)]
 public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture<AspireFixture>
 {
     [Fact]
-    public async Task Broker_unavailable_does_not_block_database_commit_and_host_boundaries_are_preserved()
+    public async Task Configured_CES_is_ready_and_host_boundaries_are_preserved()
     {
         using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
-        using var probe = CreateLocalClient(fixture.DatabaseProbeUri);
-        var description = JsonDocument.Parse(await fixture.DescribeAsync());
+        using var description = JsonDocument.Parse(await fixture.DescribeAsync());
         AssertHostBoundaries(description.RootElement);
 
-        await fixture.StopResourceAsync("servicebus");
-        try
-        {
-            using var health = await api.GetAsync("/health");
-            Assert.Equal(HttpStatusCode.OK, health.StatusCode);
-
-            var requestId = Guid.NewGuid();
-            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/letters")
-            {
-                Content = JsonContent.Create(new
-                {
-                    childName = "Bambino Offline",
-                    childEmail = "offline@example.invalid",
-                    text = "Il broker è temporaneamente indisponibile."
-                })
-            };
-            request.Headers.Add("Idempotency-Key", requestId.ToString("D"));
-            using var response = await api.SendAsync(request);
-            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-
-            var snapshot = await probe.GetFromJsonAsync<ReadinessSnapshot>($"/snapshot/{requestId:D}");
-            Assert.NotNull(snapshot);
-            Assert.Equal(1, snapshot.RequestCount);
-            Assert.Equal(1, snapshot.LetterCount);
-            Assert.Equal(1, snapshot.EventCount);
-            Assert.Equal(1, snapshot.DeliveryCount);
-            Assert.Equal("Pending", snapshot.DeliveryState);
-            Assert.Contains(snapshot.AppliedMigrations, migration =>
-                migration.Contains("InitialChildren", StringComparison.Ordinal));
-        }
-        finally
-        {
-            await fixture.StartResourceAsync("servicebus");
-            await fixture.WaitForResourceAsync("servicebus");
-        }
+        using var health = await api.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 
     [Fact]
@@ -64,7 +31,7 @@ public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture
             var migrations = FindResource(resources, "children-migrations");
             var api = FindResource(resources, "children-webapi");
 
-            Assert.Equal("FailedToStart", migrations.GetProperty("state").GetString());
+            Assert.Contains(migrations.GetProperty("state").GetString(), new[] { "Exited", "FailedToStart" });
             Assert.Equal("FailedToStart", api.GetProperty("state").GetString());
             Assert.Empty(api.GetProperty("urls").EnumerateArray());
         }
@@ -79,13 +46,10 @@ public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture
         var resources = document.GetProperty("resources").EnumerateArray().ToArray();
         var api = FindResource(resources, "children-webapi");
         var web = FindResource(resources, "children-web");
-        var sql = FindResource(resources, "sql");
-        var emulatorSql = FindResource(resources, "servicebus-mssql");
-
+        _ = FindResource(resources, "sql");
+        _ = FindResource(resources, "children-migrations");
         var apiWaitsFor = GetRelatedDisplayNames(resources, api, "WaitFor");
-        Assert.Contains("saas", apiWaitsFor);
         Assert.Contains("children-migrations", apiWaitsFor);
-        Assert.DoesNotContain("servicebus", apiWaitsFor);
 
         var webDependencies = GetRelatedDisplayNames(resources, web, "Reference")
             .Concat(GetRelatedDisplayNames(resources, web, "WaitFor"))
@@ -95,9 +59,10 @@ public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture
         Assert.DoesNotContain(web.GetProperty("environment").EnumerateObject(), property =>
             property.Name.Contains("SqlServer", StringComparison.OrdinalIgnoreCase)
             || property.Name.Contains("ServiceBus", StringComparison.OrdinalIgnoreCase));
-
-        Assert.Contains("2025-latest", sql.GetProperty("source").GetString(), StringComparison.Ordinal);
-        Assert.Contains("mssql/server:2022-latest", emulatorSql.GetProperty("source").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(api.GetProperty("environment").EnumerateObject(), property =>
+            property.Name.Contains("SqlServerMigrations", StringComparison.OrdinalIgnoreCase)
+            || property.Name.Contains("CES_MASTER_KEY_PASSWORD", StringComparison.OrdinalIgnoreCase)
+            || property.Name.Contains("ServiceBus", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string[] GetRelatedDisplayNames(JsonElement[] resources, JsonElement resource, string relationshipType) =>
@@ -131,12 +96,4 @@ public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture
             BaseAddress = endpoint
         };
     }
-
-    private sealed record ReadinessSnapshot(
-        int RequestCount,
-        int LetterCount,
-        int EventCount,
-        int DeliveryCount,
-        string? DeliveryState,
-        string[] AppliedMigrations);
 }

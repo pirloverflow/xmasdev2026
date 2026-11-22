@@ -18,9 +18,10 @@ public partial class _20261119212032_ChildrenCesCutover : Migration
                 FROM [dbo].[ChildrenIntegrationEvents] AS events
                 LEFT JOIN [dbo].[ChildrenOutboxDeliveries] AS deliveries
                     ON deliveries.[EventId] = events.[EventId]
-                WHERE deliveries.[EventId] IS NULL
-                    OR deliveries.[State] <> N'Published'
-                    OR deliveries.[PublishedAtUtc] IS NULL)
+                WHERE events.[EventType] = N'children.letter-submitted.v1'
+                    AND (deliveries.[EventId] IS NULL
+                        OR deliveries.[State] NOT IN (N'Published', N'Sent')
+                        OR deliveries.[PublishedAtUtc] IS NULL))
             BEGIN
                 THROW 51000, 'CES cutover blocked: legacy deliveries require an approved backfill.', 1;
             END;
@@ -52,7 +53,11 @@ public partial class _20261119212032_ChildrenCesCutover : Migration
             ALTER TABLE [dbo].[ChildrenIntegrationEvents]
                 DROP COLUMN [PayloadUtf8];
 
-            DROP TABLE [dbo].[ChildrenOutboxDeliveries];
+            DELETE deliveries
+            FROM [dbo].[ChildrenOutboxDeliveries] AS deliveries
+            JOIN [dbo].[ChildrenIntegrationEvents] AS events
+                ON events.[EventId] = deliveries.[EventId]
+            WHERE events.[EventType] = N'children.letter-submitted.v1';
             """);
     }
 

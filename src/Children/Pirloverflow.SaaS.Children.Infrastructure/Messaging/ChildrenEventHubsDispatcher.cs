@@ -166,7 +166,7 @@ public sealed class ChildrenEventHubsDispatcher : BackgroundService, IAsyncDispo
             RequestId = Guid.Empty,
             EventType = candidate.EventType,
             OccurredAtUtc = candidate.OccurredAtUtc,
-            PayloadUtf8 = candidate.PayloadUtf8
+            PayloadJson = new System.Text.UTF8Encoding(false, true).GetString(candidate.PayloadUtf8)
         };
         if (!ChildrenEventPayloadValidator.IsValid(integrationEventRecord))
         {

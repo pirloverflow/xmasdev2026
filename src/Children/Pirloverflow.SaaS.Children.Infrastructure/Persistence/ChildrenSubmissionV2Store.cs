@@ -94,7 +94,7 @@ public sealed class ChildrenSubmissionV2Store(
             RequestId = letter.RequestId,
             EventType = "children.letter-submitted.v2",
             OccurredAtUtc = submission.OccurredAtUtc,
-            PayloadUtf8 = submission.PayloadUtf8.ToArray(),
+            PayloadJson = new System.Text.UTF8Encoding(false, true).GetString(submission.PayloadUtf8.Span),
             TraceParent = submission.TraceParent,
             TraceState = submission.TraceState
         });
