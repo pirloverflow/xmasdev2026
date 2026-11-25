@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Domain.Letters;
+using Pirloverflow.SaaS.Children.Infrastructure.Diagnostics;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 
@@ -33,11 +34,23 @@ public sealed class EfSubmissionStore(
         SubmissionCommit submission,
         CancellationToken cancellationToken)
     {
+        using var activity = DeliveryDiagnostics.StartCommit(
+            submission.RequestId,
+            Guid.Parse(submission.LetterId.Value),
+            submission.EventId);
         try
         {
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
-            if (!await cesReadiness.IsReadyAsync(context, cancellationToken))
+            bool isCesReady;
+            using (var readinessActivity = DeliveryDiagnostics.StartCesReadinessCheck())
             {
+                isCesReady = await cesReadiness.IsReadyAsync(context, cancellationToken);
+                DeliveryDiagnostics.RecordCesReadiness(readinessActivity, isCesReady);
+            }
+
+            if (!isCesReady)
+            {
+                DeliveryDiagnostics.RecordCommitOutcome(activity, "not_ready");
                 return SubmissionCommitOutcome.RolledBack;
             }
 
@@ -67,6 +80,7 @@ public sealed class EfSubmissionStore(
                 TraceState = submission.TraceState
             });
             await context.SaveChangesAsync(cancellationToken);
+            DeliveryDiagnostics.RecordCommitOutcome(activity, "committed");
             return SubmissionCommitOutcome.Registered;
         }
         catch (DbUpdateException exception) when (IsRequestIdUniqueViolation(exception))
@@ -74,12 +88,20 @@ public sealed class EfSubmissionStore(
             var winner = await FindByRequestIdAsync(submission.RequestId, cancellationToken);
             if (winner is null)
             {
+                DeliveryDiagnostics.RecordCommitOutcome(activity, "unique_violation_unverified");
                 throw;
             }
 
-            return Matches(winner, submission)
+            var outcome = Matches(winner, submission)
                 ? SubmissionCommitOutcome.Replay
                 : SubmissionCommitOutcome.Conflict;
+            DeliveryDiagnostics.RecordCommitOutcome(activity, outcome.ToString());
+            return outcome;
+        }
+        catch
+        {
+            DeliveryDiagnostics.RecordCommitOutcome(activity, "failed");
+            throw;
         }
     }
 

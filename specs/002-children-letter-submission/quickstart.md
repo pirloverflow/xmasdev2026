@@ -10,6 +10,10 @@ Riferimenti: [piano](plan.md), [modello dati](data-model.md),
 [contratto HTTP](contracts/http-api.openapi.yaml),
 [evento](contracts/integration-event.md).
 
+**Revisione del 2026-11-25**: questa guida richiede il binding SQL tramite
+`AddConnectionString` descritto in RD-013. L'adeguamento dell'AppHost e delle
+fixture e' ancora da implementare nei task riaperti T059/T064/T066.
+
 ## Prerequisiti
 
 - SDK .NET 11.0.100, Aspire CLI 13.6.5 e PowerShell 7.
@@ -23,16 +27,19 @@ Riferimenti: [piano](plan.md), [modello dati](data-model.md),
 - Identita' privilegiata per migration/configurazione, distinta dal
   principal WebApi con soli permessi applicativi. Nessuna credenziale
   amministrativa o di invio broker negli host Web/WebApi.
-- Per `AsExisting` in Aspire: nome Azure del logical server e resource
-  group; il contesto Azure attivo deve puntare alla subscription/tenant
-  corretti. Il database esistente si chiama `saas`. I parametri
-  `existingSqlServerName` e `existingSqlServerResourceGroup` sono
-  configurazione esterna non segreta, non valori hard-coded. `AsExisting`
-  descrive la risorsa e non la crea.
 - Configurare fuori dalla repository connessioni SQL distinte per runtime
-  (`SqlServer`) e migrations (`SqlServerMigrations`); quest'ultima va esposta
-  solo alla risorsa migrations con alias locale `SqlServer`. Connection
-  string, credenziali e configurazione hub/probe non vanno committate.
+  (`ConnectionStrings:SqlServer`) e migrations
+  (`ConnectionStrings:SqlServerMigrations`), entrambe dirette al database
+  esistente `saas`. L'AppHost le registra con
+  `AddConnectionString("SqlServer")` e
+  `AddConnectionString("SqlServerMigrations")`, non con
+  `AddAzureSqlServer`/`AsExisting`/`AddDatabase`. Esporre la prima soltanto
+  alla WebApi e la seconda soltanto alla risorsa migrations, entrambe con
+  alias locale `SqlServer`; Web non riceve connessioni SQL.
+  Le variabili ambiente equivalenti sono `ConnectionStrings__SqlServer`
+  e `ConnectionStrings__SqlServerMigrations`. Nome risorsa Azure del server
+  e resource group non sono parametri richiesti dall'AppHost per SQL.
+  Connection string, credenziali e configurazione hub/probe non vanno committate.
   Configurare inoltre il parametro non segreto `eventHubNamespace` e il
   parametro segreto `cesMasterKeyPassword`, esposto soltanto alla risorsa
   migrations e usato per creare la master key solo se il database non ne
@@ -54,7 +61,6 @@ variabili nell'ambiente del processo di test, senza salvarle nella repository:
 |-----------|-----------|
 | `CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION` | Conferma letterale `I_CONFIRM_THE_CHILDREN_SQL_AND_EVENT_HUB_ARE_DEDICATED_TO_THIS_TEST_RUN`, solo dopo aver verificato l'ownership |
 | `CHILDREN_TEST_AZURE_SUBSCRIPTION_ID` / `CHILDREN_TEST_AZURE_TENANT_ID` | Subscription e tenant attesi; devono coincidere con `az account show` |
-| `CHILDREN_TEST_EXISTING_SQL_SERVER_NAME` / `CHILDREN_TEST_EXISTING_SQL_SERVER_RESOURCE_GROUP` | Nome e resource group del logical server Azure SQL esistente |
 | `CHILDREN_TEST_EVENT_HUB_NAMESPACE` | Namespace Event Hubs dedicato alla run |
 | `CHILDREN_TEST_SQL_RUNTIME_CONNECTION` | Connessione del principal WebApi, con soli permessi runtime |
 | `CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION` | Connessione del principal privilegiato per migrazioni/CES |
@@ -65,10 +71,27 @@ variabili nell'ambiente del processo di test, senza salvarle nella repository:
 Le tre connessioni SQL devono appartenere a principal distinti. La fixture
 verifica i valori attesi di subscription/tenant, rimuove le variabili
 `CHILDREN_TEST_*` dall'ambiente dei processi Aspire e passa solo la
-configurazione necessaria alle rispettive risorse. La credenziale Event Hubs
+configurazione necessaria alle rispettive risorse. Mappa
+`CHILDREN_TEST_SQL_RUNTIME_CONNECTION` su `ConnectionStrings__SqlServer` e
+`CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION` su
+`ConnectionStrings__SqlServerMigrations` nell'ambiente AppHost; la connessione
+SQL del probe resta soltanto nel processo di test. Non richiedere
+`CHILDREN_TEST_EXISTING_SQL_SERVER_NAME` o
+`CHILDREN_TEST_EXISTING_SQL_SERVER_RESOURCE_GROUP` per il binding SQL.
+I controlli di ownership e dell'ambiente Azure restano obbligatori.
+La credenziale Event Hubs
 del probe resta nel processo di test e non viene inoltrata all'AppHost, Web o
 WebApi. Non passare segreti come argomenti CLI, non scriverli nei log e non
 copiarli nello snapshot temporaneo dei sorgenti.
+
+La workflow manuale
+`.github/workflows/children-validation.yml` richiede inoltre la variable
+GitHub `CHILDREN_TEST_AZURE_CLIENT_ID` per il login OIDC; i valori della
+tabella vanno configurati come GitHub Actions secrets. La federated
+credential deve essere autorizzata solo sulle risorse Azure dedicate e
+`az account show` deve restituire tenant e subscription dichiarati. La
+workflow interrompe esplicitamente l'esecuzione se manca un prerequisito;
+non provisiona risorse e non converte i test Azure in skip.
 
 ### Gate fail-closed per l'ambiente Azure
 
@@ -94,11 +117,13 @@ Eseguire dalla root della repository:
 
 ```powershell
 dotnet --list-sdks
+dotnet tool install --global Aspire.Cli --version 13.6.5
 aspire --version
 dotnet tool restore
 dotnet restore .\Pirloverflow.SaaS.slnx
 dotnet build .\Pirloverflow.SaaS.slnx --no-restore
-dotnet format .\Pirloverflow.SaaS.slnx --verify-no-changes --no-restore
+dotnet format whitespace .\Pirloverflow.SaaS.slnx --verify-no-changes --no-restore
+dotnet format style .\Pirloverflow.SaaS.slnx --verify-no-changes --no-restore
 
 dotnet test .\tests\Children\Pirloverflow.SaaS.Children.UnitTests\Pirloverflow.SaaS.Children.UnitTests.csproj --no-build
 dotnet test .\tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\Pirloverflow.SaaS.Children.IntegrationTests.csproj --no-build
@@ -141,7 +166,8 @@ aspire wait children-web --apphost $appHost --timeout 180 --non-interactive
 aspire describe --apphost $appHost --format Json --non-interactive
 ```
 
-Atteso: riferimento ad Azure SQL reale, migration e configurazione CES
+Atteso: connessioni esterne ad Azure SQL reale tramite `AddConnectionString`,
+senza risorse SQL gestite dall'AppHost; migration e configurazione CES
 concluse con successo prima dell'invio, host pronti. Nessun container SQL,
 Service Bus o worker. Consumer group `children-probe` presente prima del
 primo invio; avviare il probe tramite la fixture di integrazione, che
@@ -243,8 +269,17 @@ l'interruzione controllata usando identificatori e telemetria, senza codice
 o testo della letterina. Nome/email/testo non compaiono nei log, span o
 label delle metriche.
 
-Completare i log/traces Aspire con diagnostica CES ed errori del motore
-Azure SQL e ricezione probe: la pubblicazione non genera uno span WebApi.
+La traccia WebApi usa lo span HTTP per la ricezione e gli span
+`children.letter.submit`, `children.database.commit` e
+`children.ces.readiness` per validazione/esito, commit e gate di
+configurazione. Gli attributi applicativi sono limitati a RequestId,
+LetterId, EventId ed esito; il motore CES non genera uno span publisher
+WebApi. Correlare la consegna usando EventId/LetterId/RequestId riportati
+dal probe e la diagnostica CES del database, non un marcatore `Published`.
+
+Le tracce CES e gli errori del motore Azure SQL vanno verificati nella
+diagnostica del database/Azure insieme alla ricezione del probe: non sono
+telemetria emessa dall'applicazione WebApi.
 Non disabilitare CES, eliminare stream group o cancellare log per simulare
 un guasto. Interrompere soltanto l'autorizzazione sul namespace/hub di test
 dedicato, registrare e ripristinare il grant originale nel cleanup anche

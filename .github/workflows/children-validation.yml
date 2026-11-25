@@ -1,0 +1,91 @@
+name: Children validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION: ${{ secrets.CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION }}
+      CHILDREN_TEST_AZURE_SUBSCRIPTION_ID: ${{ secrets.CHILDREN_TEST_AZURE_SUBSCRIPTION_ID }}
+      CHILDREN_TEST_AZURE_TENANT_ID: ${{ secrets.CHILDREN_TEST_AZURE_TENANT_ID }}
+      CHILDREN_TEST_EVENT_HUB_NAMESPACE: ${{ secrets.CHILDREN_TEST_EVENT_HUB_NAMESPACE }}
+      CHILDREN_TEST_SQL_RUNTIME_CONNECTION: ${{ secrets.CHILDREN_TEST_SQL_RUNTIME_CONNECTION }}
+      CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION: ${{ secrets.CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION }}
+      CHILDREN_TEST_SQL_PROBE_CONNECTION: ${{ secrets.CHILDREN_TEST_SQL_PROBE_CONNECTION }}
+      CHILDREN_TEST_CES_MASTER_KEY_PASSWORD: ${{ secrets.CHILDREN_TEST_CES_MASTER_KEY_PASSWORD }}
+      CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING: ${{ secrets.CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING }}
+      AZURE_CLIENT_ID: ${{ vars.CHILDREN_TEST_AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.CHILDREN_TEST_AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.CHILDREN_TEST_AZURE_SUBSCRIPTION_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.100
+
+      - name: Require dedicated Azure test resources
+        shell: pwsh
+        run: |
+          $required = @(
+            'CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION',
+            'CHILDREN_TEST_AZURE_SUBSCRIPTION_ID',
+            'CHILDREN_TEST_AZURE_TENANT_ID',
+            'CHILDREN_TEST_EVENT_HUB_NAMESPACE',
+            'CHILDREN_TEST_SQL_RUNTIME_CONNECTION',
+            'CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION',
+            'CHILDREN_TEST_SQL_PROBE_CONNECTION',
+            'CHILDREN_TEST_CES_MASTER_KEY_PASSWORD',
+            'CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING',
+            'AZURE_CLIENT_ID'
+          )
+          foreach ($name in $required) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Required dedicated Azure test setting '$name' is not configured."
+            }
+          }
+          if ($env:CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION -cne 'I_CONFIRM_THE_CHILDREN_SQL_AND_EVENT_HUB_ARE_DEDICATED_TO_THIS_TEST_RUN') {
+            throw 'Azure test resource ownership confirmation is invalid.'
+          }
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install Aspire CLI
+        run: dotnet tool install --global Aspire.Cli --version 13.6.5
+
+      - name: Restore tools and solution
+        run: |
+          dotnet tool restore
+          dotnet restore .\Pirloverflow.SaaS.slnx
+
+      - name: Build solution
+        run: dotnet build .\Pirloverflow.SaaS.slnx --no-restore
+
+      - name: Verify formatting
+        run: |
+          dotnet format whitespace .\Pirloverflow.SaaS.slnx --verify-no-changes --no-restore
+          dotnet format style .\Pirloverflow.SaaS.slnx --verify-no-changes --no-restore
+
+      - name: Run unit tests
+        run: dotnet test .\tests\Children\Pirloverflow.SaaS.Children.UnitTests\Pirloverflow.SaaS.Children.UnitTests.csproj --no-build
+
+      - name: Run Azure integration tests
+        run: dotnet test .\tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\Pirloverflow.SaaS.Children.IntegrationTests.csproj --no-build
+
+      - name: Install Playwright Chromium
+        run: pwsh .\tests\Children\Pirloverflow.SaaS.Children.EndToEndTests\bin\Debug\net11.0\playwright.ps1 install chromium
+
+      - name: Run browser tests
+        run: dotnet test .\tests\Children\Pirloverflow.SaaS.Children.EndToEndTests\Pirloverflow.SaaS.Children.EndToEndTests.csproj --no-build

@@ -2,9 +2,12 @@
 
 **Branch**: `feature/children-infrastructure` | **Date**: 2026-11-19 | **Spec**: [spec.md](spec.md)
 
-**Input**: `specs\001-children-letter-submission\spec.md`
+**Input**: `specs\002-children-letter-submission\spec.md`
 
-Il setup identifica la feature come `001-children-letter-submission`;
+**Revisione del 2026-11-25**: binding Azure SQL tramite `AddConnectionString`
+in sostituzione di `AddAzureSqlServer`/`AsExisting`, secondo RD-013.
+
+Il setup identifica la feature come `002-children-letter-submission`;
 il branch Git effettivo e' `feature/children-infrastructure`. Questo comando
 non crea branch.
 
@@ -114,7 +117,7 @@ risorse cloud sono prerequisiti espliciti da verificare in implementazione.
 ### Documentation (this feature)
 
 ```text
-specs\001-children-letter-submission\
+specs\002-children-letter-submission\
   spec.md
   plan.md
   research.md
@@ -204,16 +207,22 @@ DTO .NET, non eventi Muflone. AppHost registra host per percorso tramite
 
 ### Orchestrazione e avvio
 
-1. Referenziare Azure SQL Database gia' predisposto tramite configurazione
-   Aspire come risorsa esistente:
-   `AddAzureSqlServer("sql").AsExisting(existingSqlServerName,
-   existingSqlServerResourceGroup).AddDatabase("saas")`. I parametri server
-   e resource group provengono da configurazione esterna; `AsExisting` non
-   crea risorse e non contiene credenziali. La connessione runtime `SqlServer`
-   e quella privilegiata `SqlServerMigrations` restano esterne e distinte; la
-   seconda e' esposta soltanto alla risorsa migrazioni con alias `SqlServer`.
-   Nessun `RunAsContainer` nel percorso CES, provisioning implicito o
-   credenziale amministrativa negli host web.
+1. Referenziare Azure SQL Database gia' predisposto esclusivamente tramite
+   `builder.AddConnectionString("SqlServer")` per il runtime e
+   `builder.AddConnectionString("SqlServerMigrations")` per le migrazioni.
+   I valori provengono dalla configurazione esterna
+   `ConnectionStrings:SqlServer` e `ConnectionStrings:SqlServerMigrations`;
+   entrambi puntano al database `saas`, con principal distinti.
+   Passare il primo riferimento alla WebApi con
+   `WithReference(runtimeSqlConnection, "SqlServer")` e il secondo soltanto
+   alla risorsa migrazioni con
+   `WithReference(migrationsSqlConnection, "SqlServer")`.
+   Non usare `AddAzureSqlServer`, `AsExisting` o `AddDatabase` per SQL;
+   rimuovere i parametri `existingSqlServerName` e
+   `existingSqlServerResourceGroup` e la dipendenza hosting Azure.Sql se
+   inutilizzata. Nessun `RunAsContainer` nel percorso CES, provisioning
+   implicito o credenziale amministrativa negli host web. Web non riceve
+   alcuna connessione SQL.
 2. Prerequisito esterno: namespace Event Hubs Standard, event hub
    `children-letter-submitted-v1`, consumer group di prova `children-probe`.
    Non sono topic/subscription Service Bus. SQL usa la propria identita'

@@ -178,6 +178,34 @@ public sealed class ProjectReferencesTests
         }
     }
 
+    [Fact]
+    public void AppHost_binds_external_sql_connections_without_modeling_azure_sql_resources()
+    {
+        var appHostPath = Path.Combine(Root, "src", "Pirloverflow.SaaS.AppHost", "apphost.cs");
+        var appHost = File.ReadAllText(appHostPath);
+        var packageProps = File.ReadAllText(Path.Combine(Root, "src", "Directory.Packages.props"));
+
+        Assert.Contains("builder.AddConnectionString(\"SqlServer\")", appHost, StringComparison.Ordinal);
+        Assert.Contains("builder.AddConnectionString(\"SqlServerMigrations\")", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithReference(runtimeSqlConnection, \"SqlServer\")", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithReference(migrationsSqlConnection, \"SqlServer\")", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("AddAzureSqlServer", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("AsExisting", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("AddDatabase(", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("existingSqlServerName", appHost, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("existingSqlServerResourceGroup", appHost, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Aspire.Hosting.Azure.Sql", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("Aspire.Hosting.Azure.Sql", packageProps, StringComparison.Ordinal);
+
+        var webStart = appHost.IndexOf("\"children-web\"", StringComparison.Ordinal);
+        Assert.True(webStart >= 0);
+        var santaWebApiStart = appHost.IndexOf("var santaWebApi", webStart, StringComparison.Ordinal);
+        Assert.True(santaWebApiStart > webStart);
+        var webBlock = appHost[webStart..santaWebApiStart];
+        Assert.DoesNotContain("runtimeSqlConnection", webBlock, StringComparison.Ordinal);
+        Assert.DoesNotContain("migrationsSqlConnection", webBlock, StringComparison.Ordinal);
+    }
+
     private static string[] GetProjectReferences(string projectPath) =>
         LoadProject(projectPath)
             .Descendants()

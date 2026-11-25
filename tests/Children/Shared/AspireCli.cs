@@ -22,8 +22,6 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
         {
             "CHILDREN_TEST_AZURE_SUBSCRIPTION_ID",
             "CHILDREN_TEST_AZURE_TENANT_ID",
-            "CHILDREN_TEST_EXISTING_SQL_SERVER_NAME",
-            "CHILDREN_TEST_EXISTING_SQL_SERVER_RESOURCE_GROUP",
             "CHILDREN_TEST_EVENT_HUB_NAMESPACE",
             "CHILDREN_TEST_SQL_RUNTIME_CONNECTION",
             "CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION",
@@ -240,10 +238,6 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
     private static Dictionary<string, string> GetAppHostEnvironment() =>
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["Parameters__existingSqlServerName"] =
-                GetRequiredEnvironmentVariable("CHILDREN_TEST_EXISTING_SQL_SERVER_NAME"),
-            ["Parameters__existingSqlServerResourceGroup"] =
-                GetRequiredEnvironmentVariable("CHILDREN_TEST_EXISTING_SQL_SERVER_RESOURCE_GROUP"),
             ["Parameters__eventHubNamespace"] =
                 GetRequiredEnvironmentVariable("CHILDREN_TEST_EVENT_HUB_NAMESPACE"),
             ["Parameters__cesMasterKeyPassword"] =

@@ -1,4 +1,6 @@
 using System.Net.Mail;
+using Microsoft.Extensions.Logging;
+using Pirloverflow.SaaS.Children.Application.Diagnostics;
 using Muflone;
 using Muflone.Core;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
@@ -11,7 +13,8 @@ namespace Pirloverflow.SaaS.Children.Application.SubmitLetter;
 public sealed class SubmitLetterHandler(
     ISubmissionStore store,
     ISubmissionEventSerializer serializer,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ILogger<SubmitLetterHandler>? logger = null)
 {
     public async Task<SubmissionResult> HandleAsync(
         Guid requestId,
@@ -19,24 +22,28 @@ public sealed class SubmitLetterHandler(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        using var activity = SubmissionDiagnostics.StartSubmission(requestId);
 
         var existing = await store.FindByRequestIdAsync(requestId, cancellationToken);
         if (existing is not null)
         {
-            return Matches(existing, request)
+            return SubmissionDiagnostics.Complete(activity, Matches(existing, request)
                 ? new SubmissionResult(
                     SubmissionResultKind.Replay,
                     requestId,
                     existing.LetterId,
                     null,
                     existing.SubmittedAtUtc)
-                : new SubmissionResult(SubmissionResultKind.Conflict, requestId, null, null, null);
+                : new SubmissionResult(SubmissionResultKind.Conflict, requestId, null, null, null), logger);
         }
 
         var errors = Validate(request);
         if (errors.Count > 0)
         {
-            return new SubmissionResult(SubmissionResultKind.Invalid, requestId, null, null, null, errors);
+            return SubmissionDiagnostics.Complete(
+                activity,
+                new SubmissionResult(SubmissionResultKind.Invalid, requestId, null, null, null, errors),
+                logger);
         }
 
         var submittedAtUtc = timeProvider.GetUtcNow();
@@ -62,7 +69,10 @@ public sealed class SubmitLetterHandler(
         }
         catch (IntegrationEventTooLargeException)
         {
-            return new SubmissionResult(SubmissionResultKind.TooLarge, requestId, null, null, null);
+            return SubmissionDiagnostics.Complete(
+                activity,
+                new SubmissionResult(SubmissionResultKind.TooLarge, requestId, null, null, null),
+                logger);
         }
 
         var outcome = await store.CommitAsync(
@@ -88,17 +98,17 @@ public sealed class SubmitLetterHandler(
         if (outcome == SubmissionCommitOutcome.Replay)
         {
             var winner = await store.FindByRequestIdAsync(requestId, cancellationToken);
-            return winner is null
+            return SubmissionDiagnostics.Complete(activity, winner is null
                 ? new SubmissionResult(SubmissionResultKind.Unknown, requestId, null, null, null)
                 : new SubmissionResult(
                     SubmissionResultKind.Replay,
                     requestId,
                     winner.LetterId,
                     null,
-                    winner.SubmittedAtUtc);
+                    winner.SubmittedAtUtc), logger);
         }
 
-        return new SubmissionResult(
+        return SubmissionDiagnostics.Complete(activity, new SubmissionResult(
             outcome switch
             {
                 SubmissionCommitOutcome.Registered => SubmissionResultKind.Registered,
@@ -110,7 +120,7 @@ public sealed class SubmitLetterHandler(
             requestId,
             outcome == SubmissionCommitOutcome.Registered ? letter.LetterId : null,
             outcome == SubmissionCommitOutcome.Registered ? eventId : null,
-            outcome == SubmissionCommitOutcome.Registered ? submittedAtUtc : null);
+            outcome == SubmissionCommitOutcome.Registered ? submittedAtUtc : null), logger);
     }
 
     private static bool Matches(StoredSubmission existing, SubmitLetterRequest request) =>

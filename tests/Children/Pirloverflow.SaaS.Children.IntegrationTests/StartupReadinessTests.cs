@@ -46,10 +46,16 @@ public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture
         var resources = document.GetProperty("resources").EnumerateArray().ToArray();
         var api = FindResource(resources, "children-webapi");
         var web = FindResource(resources, "children-web");
-        _ = FindResource(resources, "sql");
-        _ = FindResource(resources, "children-migrations");
+        var migrations = FindResource(resources, "children-migrations");
         var apiWaitsFor = GetRelatedDisplayNames(resources, api, "WaitFor");
         Assert.Contains("children-migrations", apiWaitsFor);
+
+        var apiEnvironment = api.GetProperty("environment").EnumerateObject().ToArray();
+        var migrationsEnvironment = migrations.GetProperty("environment").EnumerateObject().ToArray();
+        Assert.Contains(apiEnvironment, property => property.Name == "ConnectionStrings__SqlServer");
+        Assert.DoesNotContain(apiEnvironment, property => property.Name == "ConnectionStrings__SqlServerMigrations");
+        Assert.Contains(migrationsEnvironment, property => property.Name == "ConnectionStrings__SqlServer");
+        Assert.DoesNotContain(migrationsEnvironment, property => property.Name == "ConnectionStrings__SqlServerMigrations");
 
         var webDependencies = GetRelatedDisplayNames(resources, web, "Reference")
             .Concat(GetRelatedDisplayNames(resources, web, "WaitFor"))

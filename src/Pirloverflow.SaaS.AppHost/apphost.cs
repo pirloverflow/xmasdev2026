@@ -2,7 +2,6 @@
 #:property AspireUseCliBundle=true
 // File-based AppHost package directives carry their own pinned versions.
 #:property ManagePackageVersionsCentrally=false
-#:package Aspire.Hosting.Azure.Sql@13.6.5
 #:package Aspire.Hosting.Azure.ServiceBus@13.6.5
 #:package Aspire.Hosting.Azure.EventHubs@13.6.5
 #:package Aspire.Hosting.Azure.Storage@13.6.5
@@ -12,16 +11,10 @@ using Aspire.Hosting.Azure;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
-var existingSqlServerName = builder.AddParameter("existingSqlServerName");
-var existingSqlServerResourceGroup = builder.AddParameter("existingSqlServerResourceGroup");
 var eventHubNamespace = builder.AddParameter("eventHubNamespace");
 var cesMasterKeyPassword = builder.AddParameter("cesMasterKeyPassword", secret: true);
 var runtimeSqlConnection = builder.AddConnectionString("SqlServer");
 var migrationsSqlConnection = builder.AddConnectionString("SqlServerMigrations");
-
-var sql = builder.AddAzureSqlServer("sql")
-    .AsExisting(existingSqlServerName, existingSqlServerResourceGroup);
-_ = sql.AddDatabase("saas");
 
 var eventHubs = builder.AddAzureEventHubs("eventhubs")
     .RunAsEmulator();

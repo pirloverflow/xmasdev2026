@@ -21,7 +21,10 @@ contratti e infrastruttura. Tutti i nuovi progetti usano .NET 11
 - Revisione del maintainer del 2026-11-19: il commit della letterina propaga
   l'evento tramite SQL Change Event Streaming verso Azure Event Hubs.
   Ambiente scelto esplicitamente: Azure SQL Database reale; motivazione
-  e limiti in `specs\001-children-letter-submission\research.md`, RD-009-RD-012.
+  e limiti in `specs\002-children-letter-submission\research.md`, RD-009-RD-012.
+- Revisione del maintainer del 2026-11-25: l'AppHost riceve Azure SQL
+  tramite `AddConnectionString`, non tramite `AddAzureSqlServer` o
+  `AsExisting`; binding e separazione dei privilegi sono definiti in RD-013.
 - `.specify\memory\constitution.md`: ownership dei moduli, integrazione a eventi,
   SQL Server 2025, EF Core e isolamento della persistenza.
 - `.specify\assessments\santa-as-a-service\problem.md`: scenario educativo
@@ -199,6 +202,12 @@ AppHost o sostituire quello file-based con un progetto diverso.
   SQL esterno; Web non riceve connessioni database. La pubblicazione e'
   del motore CES: nessun producer o credenziale Event Hubs negli host web.
   SQL ha la propria identita' di invio, il probe di test quella di ricezione.
+- Registrare le connessioni esterne con `AddConnectionString("SqlServer")`
+  e `AddConnectionString("SqlServerMigrations")`. Esporre la prima alla
+  WebApi e la seconda soltanto alla risorsa migrazioni, entrambe con alias
+  locale `SqlServer`. Non modellare server o database con
+  `AddAzureSqlServer`, `AsExisting` o `AddDatabase`; nome risorsa Azure del
+  server e resource group non sono parametri richiesti dall'AppHost per SQL.
 - Modellare le dipendenze di avvio e l'applicazione delle migrazioni prima
   che WebApi diventi pronta a ricevere invii, inclusa la configurazione
   CES prima degli INSERT. Non aggiungere un host worker SantaClaus.

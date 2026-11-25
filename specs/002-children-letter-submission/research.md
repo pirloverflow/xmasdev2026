@@ -338,31 +338,39 @@ Un singolo consumer non certifica l'idempotenza del futuro worker.
 ma non provano CES; avviare SantaClaus estende lo scope; resettare il broker
 o cancellare log non simula un'interruzione senza perdita.
 
-## RD-013 - Riferimento Aspire a Azure SQL esistente
+## RD-013 - Azure SQL esterno tramite AddConnectionString
 
-**Decision**: rappresentare in AppHost il logical server Azure SQL gia'
-predisposto con `AddAzureSqlServer("sql").AsExisting(existingSqlServerName,
-existingSqlServerResourceGroup)` e il database `saas`. I parametri indicano
-nome della risorsa server e resource group; restano configurazione esterna,
-non segreti e mai valori hard-coded nei sorgenti. Nessun provisioning o
-fallback locale.
+**Decision (aggiornata dal maintainer il 2026-11-25)**: fornire Azure SQL
+Database gia' predisposto all'AppHost esclusivamente tramite
+`builder.AddConnectionString("SqlServer")` e
+`builder.AddConnectionString("SqlServerMigrations")`. Questa revisione
+sostituisce la precedente registrazione con `AddAzureSqlServer` e
+`AsExisting`: non modellare logical server o database con risorse hosting
+Azure.Sql e non usare `AddDatabase`. Nessun provisioning o fallback locale.
 
-`AsExisting` identifica la risorsa Azure ma non contiene credenziali. Le
-connessioni SQL runtime e migrations restano esterne e distinte: il principal
-WebApi mantiene i soli permessi applicativi, mentre quello privilegiato e'
-esposto solo al job migrations. Il binding AppHost conserva l'alias
-`SqlServer` atteso dal contesto EF in ciascun processo.
+Le connessioni SQL runtime e migrations restano esterne e distinte, entrambe
+dirette al database `saas`: il principal WebApi mantiene i soli permessi
+applicativi, mentre quello privilegiato e' esposto solo al job migrations.
+Usare rispettivamente `WithReference(runtimeSqlConnection, "SqlServer")` e
+`WithReference(migrationsSqlConnection, "SqlServer")`, conservando l'alias
+`SqlServer` atteso dal contesto EF in ciascun processo. Web non riceve
+connessioni SQL.
 
-**Rationale**: Aspire deve descrivere la risorsa Azure gia' esistente senza
-trattarla come risorsa da creare. Separare identificazione della risorsa,
-autenticazione e connessioni mantiene il confine dei privilegi e permette
-di verificare l'ownership senza salvare segreti nella repository.
+**Rationale**: l'AppHost deve distribuire la configurazione di connessione,
+non descrivere o gestire la risorsa Azure SQL. `AddConnectionString` evita
+la dipendenza dai metadati Azure del server e mantiene la separazione dei
+privilegi senza salvare segreti nella repository. La raggiungibilita' del
+database e' verificata esplicitamente, non tramite readiness di una risorsa
+SQL locale inesistente.
 
-**Required external inputs**: nome Azure del logical server, resource group,
-subscription/tenant selezionati dall'identita' Aspire, database `saas` e
-configurazioni esterne distinte per runtime e migrations. I nomi del
-namespace/hub e le identita' Sender/Receiver sono prerequisiti CES separati
-gia' definiti da RD-009-RD-012.
+**Required external inputs**: `ConnectionStrings:SqlServer` e
+`ConnectionStrings:SqlServerMigrations`, da ambiente o secret store, con
+database `saas` e principal distinti. I parametri AppHost
+`existingSqlServerName` e `existingSqlServerResourceGroup` non sono piu'
+richiesti e devono essere rimossi. Subscription/tenant, ownership delle
+risorse, nomi namespace/hub e identita' Sender/Receiver restano prerequisiti
+di verifica Azure/CES definiti da RD-009-RD-012, non input della registrazione
+SQL in Aspire. Rimuovere la dipendenza hosting Azure.Sql se inutilizzata.
 
 ## Fonti CES verificate il 2026-11-19
 

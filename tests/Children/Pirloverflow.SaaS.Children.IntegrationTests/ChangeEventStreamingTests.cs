@@ -63,9 +63,11 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
     }
 
     [Theory]
-    [InlineData(65537)]
-    [InlineData(131072)]
-    public async Task CES_preserves_large_application_payload_without_truncation(int payloadBytes)
+    [InlineData(65537, false)]
+    [InlineData(131072, true)]
+    public async Task CES_preserves_large_application_payload_without_truncation(
+        int payloadBytes,
+        bool includeUnicodeAndEscaping)
     {
         using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
         using var database = CreateLocalClient(fixture.DatabaseProbeUri);
@@ -73,7 +75,7 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         var requestId = Guid.NewGuid();
         const string childName = "Bambino Payload";
         const string childEmail = "payload@example.invalid";
-        var text = CreateTextWithPayloadSize(payloadBytes);
+        var text = CreateTextWithPayloadSize(payloadBytes, includeUnicodeAndEscaping);
         var request = new { childName, childEmail, text };
 
         using var response = await SubmitAsync(api, requestId, request);
@@ -141,22 +143,23 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         return await LetterSubmittedProbe.StartAsync(connectionString);
     }
 
-    private static string CreateTextWithPayloadSize(int payloadBytes)
+    private static string CreateTextWithPayloadSize(int payloadBytes, bool includeUnicodeAndEscaping)
     {
         var serializer = new IntegrationEventSerializer();
+        var initialText = includeUnicodeAndEscaping ? "雪🎄\n\"quoted\"\\path" : string.Empty;
         var template = new ChildrenLetterSubmittedV1(
             Guid.Empty,
             DateTimeOffset.UnixEpoch,
             Guid.Empty,
             Guid.Empty,
-            new ChildrenLetterSubmittedData("Bambino Payload", "payload@example.invalid", string.Empty));
-        var baseSize = serializer.Serialize(template).PayloadUtf8.Length;
-        if (payloadBytes <= baseSize)
+            new ChildrenLetterSubmittedData("Bambino Payload", "payload@example.invalid", initialText));
+        var currentSize = serializer.Serialize(template).PayloadUtf8.Length;
+        if (payloadBytes < currentSize)
         {
             throw new ArgumentOutOfRangeException(nameof(payloadBytes));
         }
 
-        var text = new string('x', payloadBytes - baseSize);
+        var text = initialText + new string('x', payloadBytes - currentSize);
         var expectedSize = serializer.Serialize(template with
         {
             Data = template.Data with { OriginalText = text }

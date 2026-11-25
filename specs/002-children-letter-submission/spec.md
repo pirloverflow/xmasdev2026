@@ -307,6 +307,12 @@ della letterina, senza esporre il suo testo.
 - L'ambiente dimostrativo e le sue dipendenze devono consentire la
   registrazione durevole, la consegna affidabile e la diagnosi correlata;
   le scelte implementative e le relative verifiche appartengono al piano.
+- Chiarimento infrastrutturale del maintainer del 2026-11-25: il database
+  gia' predisposto viene fornito tramite connessioni configurate
+  esternamente, senza registrare o gestire la risorsa cloud
+  nell'orchestratore. Restano distinti gli accessi applicativi e quelli
+  privilegiati per le migrazioni; il binding tecnico e' definito nel carrier
+  e nella decisione RD-013, senza modificare i requisiti funzionali.
 - Durante la pianificazione il maintainer ha approvato un limite tecnico
   di trasporto, distinto da regole di business sul numero di desideri.
   La misura e il criterio di calcolo sono documentati in

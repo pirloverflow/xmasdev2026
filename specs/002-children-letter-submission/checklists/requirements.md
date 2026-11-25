@@ -47,4 +47,10 @@
   nella spec. I 16 criteri restano soddisfatti.
 - La checklist valuta la qualita dei requisiti, non certifica
   l'implementazione. I vincoli tecnici rimangono nel carrier per il piano.
+- Revisione del 2026-11-25: il binding del database preesistente e'
+  aggiornato a `AddConnectionString` nel carrier, piano, RD-013, quickstart
+  e task. La spec mantiene il vincolo come assunzione infrastrutturale,
+  senza introdurre API nei requisiti funzionali o modificare SC-001-SC-008.
+  I 16 criteri restano soddisfatti; T059/T064/T066 sono riaperti e
+  l'adeguamento del codice non e' certificato da questa checklist.
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`.

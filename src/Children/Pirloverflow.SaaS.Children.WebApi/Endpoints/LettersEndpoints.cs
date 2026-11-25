@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
 
@@ -30,6 +31,7 @@ public static class LettersEndpoints
             return Problem(context, StatusCodes.Status400BadRequest,
                 "validation_failed", "La chiave di invio non è valida.", "notRegistered");
         }
+        Activity.Current?.SetTag("children.request_id", requestId.ToString("D"));
 
         SubmitLetterRequest? request;
         try
@@ -79,7 +81,10 @@ public static class LettersEndpoints
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogError(exception, "Letter submission failed for request {RequestId}.", requestId);
+            logger.LogError(
+                "Letter submission failed for request {RequestId} with exception type {ExceptionType}.",
+                requestId,
+                exception.GetType().Name);
             return Problem(context, StatusCodes.Status500InternalServerError,
                 "unexpected_error", "Non è stato possibile verificare l'esito. Riprova con la stessa richiesta.", "unknown", requestId);
         }

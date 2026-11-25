@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -11,13 +12,17 @@ public sealed class LetterSubmittedProbe : IAsyncDisposable
 {
     public const string EventHubName = "children-letter-submitted-v1";
     public const string ConsumerGroup = "children-probe";
+    public const string ActivitySourceName = "Pirloverflow.SaaS.Children.TestProbe";
+
+    private static readonly ActivitySource ActivitySource = new(ActivitySourceName);
 
     private readonly EventHubConsumerClient _consumer;
     private readonly CesChangeEventReassembler _reassembler = new();
     private readonly Channel<LetterSubmittedEvent> _events = Channel.CreateUnbounded<LetterSubmittedEvent>();
     private readonly ConcurrentDictionary<Guid, LetterSubmittedEvent> _uniqueEvents = new();
     private readonly CancellationTokenSource _stop = new();
-    private readonly Task[] _readers;
+    private Task[] _readers = [];
+    private int _readingStarted;
     private int _deliveryCount;
     private TaskCompletionSource<bool> _deliveryChanged = NewSignal();
 
@@ -29,13 +34,6 @@ public sealed class LetterSubmittedProbe : IAsyncDisposable
         _consumer = consumer;
         InitialSequenceNumbers = initialSequenceNumbers;
         InitialOffsets = initialOffsets;
-        _readers = initialSequenceNumbers
-            .Select(pair => ReadPartitionAsync(
-                pair.Key,
-                pair.Value < 0
-                    ? EventPosition.Earliest
-                    : EventPosition.FromSequenceNumber(pair.Value, isInclusive: false)))
-            .ToArray();
     }
 
     public IReadOnlyDictionary<string, long> InitialSequenceNumbers { get; }
@@ -48,7 +46,34 @@ public sealed class LetterSubmittedProbe : IAsyncDisposable
 
     public static async Task<LetterSubmittedProbe> StartAsync(
         string connectionString,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await StartCoreAsync(connectionString, startReading: true, cancellationToken);
+
+    public static async Task<LetterSubmittedProbe> StartPausedAsync(
+        string connectionString,
+        CancellationToken cancellationToken = default) =>
+        await StartCoreAsync(connectionString, startReading: false, cancellationToken);
+
+    public void StartReading()
+    {
+        if (Interlocked.CompareExchange(ref _readingStarted, 1, 0) != 0)
+        {
+            throw new InvalidOperationException("The CES probe is already reading.");
+        }
+
+        _readers = InitialSequenceNumbers
+            .Select(pair => ReadPartitionAsync(
+                pair.Key,
+                pair.Value < 0
+                    ? EventPosition.Earliest
+                    : EventPosition.FromSequenceNumber(pair.Value, isInclusive: false)))
+            .ToArray();
+    }
+
+    private static async Task<LetterSubmittedProbe> StartCoreAsync(
+        string connectionString,
+        bool startReading,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -83,6 +108,11 @@ public sealed class LetterSubmittedProbe : IAsyncDisposable
                 consumer,
                 new ReadOnlyDictionary<string, long>(initialSequenceNumbers),
                 new ReadOnlyDictionary<string, string?>(initialOffsets));
+            if (startReading)
+            {
+                probe.StartReading();
+            }
+
             ownershipTransferred = true;
             return probe;
         }
@@ -195,6 +225,10 @@ public sealed class LetterSubmittedProbe : IAsyncDisposable
                     continue;
                 }
 
+                using var activity = ActivitySource.StartActivity("children.ces.probe.receive");
+                activity?.SetTag("children.request_id", completedEvent.RequestId.ToString("D"));
+                activity?.SetTag("children.letter_id", completedEvent.LetterId.ToString("D"));
+                activity?.SetTag("children.event_id", completedEvent.EventId.ToString("D"));
                 Interlocked.Increment(ref _deliveryCount);
                 var changed = Interlocked.Exchange(ref _deliveryChanged, NewSignal());
                 changed.TrySetResult(true);
