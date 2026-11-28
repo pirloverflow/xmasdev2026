@@ -11,6 +11,10 @@ public sealed class ChildrenDbContext(DbContextOptions<ChildrenDbContext> option
 
     public DbSet<SubmissionRequestRecord> SubmissionRequests => Set<SubmissionRequestRecord>();
 
+    public DbSet<LetterDomainEventRecord> DomainEvents => Set<LetterDomainEventRecord>();
+
+    public DbSet<LetterAnalysisJobRecord> LetterAnalysisJobs => Set<LetterAnalysisJobRecord>();
+
     public DbSet<IntegrationEventRecord> IntegrationEvents => Set<IntegrationEventRecord>();
 
     public DbSet<OutboxDeliveryRecord> OutboxDeliveries => Set<OutboxDeliveryRecord>();
@@ -29,19 +33,19 @@ public sealed class ChildrenDbContext(DbContextOptions<ChildrenDbContext> option
 
     public override int SaveChanges()
     {
-        EnsureIntegrationEventsAreAppendOnly();
+        EnsureAppendOnlyEvidence();
         return base.SaveChanges();
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        EnsureIntegrationEventsAreAppendOnly();
+        EnsureAppendOnlyEvidence();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        EnsureIntegrationEventsAreAppendOnly();
+        EnsureAppendOnlyEvidence();
         return base.SaveChangesAsync(cancellationToken);
     }
 
@@ -49,12 +53,20 @@ public sealed class ChildrenDbContext(DbContextOptions<ChildrenDbContext> option
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default)
     {
-        EnsureIntegrationEventsAreAppendOnly();
+        EnsureAppendOnlyEvidence();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
-    private void EnsureIntegrationEventsAreAppendOnly()
+    private void EnsureAppendOnlyEvidence()
     {
+        var changedDomainEvents = ChangeTracker.Entries<LetterDomainEventRecord>()
+            .Where(entry => entry.State is EntityState.Modified or EntityState.Deleted)
+            .ToArray();
+        if (changedDomainEvents.Length > 0)
+        {
+            throw new InvalidOperationException("Domain event records are append-only.");
+        }
+
         var changedEvents = ChangeTracker.Entries<IntegrationEventRecord>()
             .Where(entry => entry.State is EntityState.Modified or EntityState.Deleted)
             .ToArray();

@@ -1,6 +1,7 @@
 using Pirloverflow.SaaS.Children.Infrastructure.Configuration;
 using Pirloverflow.SaaS.Children.Infrastructure.Messaging;
 using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
+using Pirloverflow.SaaS.Children.UnitTests.Infrastructure;
 
 namespace Pirloverflow.SaaS.Children.UnitTests;
 
@@ -102,18 +103,16 @@ public sealed class ChildrenReplayTests
     [Fact]
     public void Event_body_identity_is_checked_without_rewriting_original_bytes()
     {
-        var eventId = Guid.NewGuid();
-        var letterId = Guid.NewGuid();
-        var body = System.Text.Encoding.UTF8.GetBytes(
-            $"{{\"id\":\"{eventId:D}\",\"source\":\"urn:pirloverflow:saas:children\",\"type\":\"children.letter-submitted.v2\",\"time\":\"2026-11-17T10:00:00+00:00\",\"data\":{{\"letterId\":\"{letterId:D}\"}}}}");
+        var fixture = CesTestEventFactory.Create();
+        var body = System.Text.Encoding.UTF8.GetBytes(fixture.PayloadJson);
         var integrationEvent = new IntegrationEventRecord
         {
-            EventId = eventId,
-            LetterId = letterId,
-            RequestId = Guid.NewGuid(),
+            EventId = fixture.Event.EventId,
+            LetterId = fixture.Event.Data.LetterId,
+            RequestId = fixture.Event.Data.RequestId,
             EventType = "children.letter-submitted.v2",
-            OccurredAtUtc = DateTimeOffset.Parse("2026-11-17T10:00:00Z"),
-            PayloadJson = System.Text.Encoding.UTF8.GetString(body)
+            OccurredAtUtc = fixture.Event.OccurredAtUtc,
+            PayloadJson = fixture.PayloadJson
         };
 
         Assert.True(ChildrenEventPayloadValidator.IsValid(integrationEvent));

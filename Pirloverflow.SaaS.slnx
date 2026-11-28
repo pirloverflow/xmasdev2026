@@ -35,4 +35,8 @@
     <Project Path="tests/Children/Pirloverflow.SaaS.Children.IntegrationTests/Pirloverflow.SaaS.Children.IntegrationTests.csproj" />
     <Project Path="tests/Children/Pirloverflow.SaaS.Children.UnitTests/Pirloverflow.SaaS.Children.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/src/" />
+  <Folder Name="/src/Children/">
+    <Project Path="src/Children/Pirloverflow.SaaS.Children.StreamingAdapter/Pirloverflow.SaaS.Children.StreamingAdapter.csproj" />
+  </Folder>
 </Solution>

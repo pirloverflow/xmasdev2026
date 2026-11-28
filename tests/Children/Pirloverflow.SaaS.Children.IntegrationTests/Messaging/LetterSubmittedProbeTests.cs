@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
-using Pirloverflow.SaaS.Children.Application.SubmitLetter;
+using Pirloverflow.SaaS.Children.Infrastructure.Messaging.Ces;
+using Pirloverflow.SaaS.Children.Infrastructure.Serialization;
 using Pirloverflow.SaaS.Children.IntegrationEvents;
 
 namespace Pirloverflow.SaaS.Children.IntegrationTests.Messaging;
@@ -13,39 +14,41 @@ public sealed class LetterSubmittedProbeTests
         var fixture = CreateFixture();
         var firstSplit = fixture.CesData.Length / 3;
         var secondSplit = firstSplit * 2;
-        var first = new CesEventSegment(fixture.LogicalId, 0, false, fixture.CesData[..firstSplit]);
-        var middle = new CesEventSegment(fixture.LogicalId, 1, false, fixture.CesData[firstSplit..secondSplit]);
-        var final = new CesEventSegment(fixture.LogicalId, 2, true, fixture.CesData[secondSplit..]);
+        var first = Segment(0, false, fixture.CesData[..firstSplit], 1);
+        var middle = Segment(1, false, fixture.CesData[firstSplit..secondSplit], 2);
+        var final = Segment(2, true, fixture.CesData[secondSplit..], 3);
         var reassembler = new CesChangeEventReassembler();
 
         Assert.Null(reassembler.Add(final));
         Assert.Null(reassembler.Add(first));
-        Assert.Null(reassembler.Add(first));
-        var received = Assert.IsType<LetterSubmittedEvent>(reassembler.Add(middle));
+        Assert.Null(reassembler.Add(first with { SequenceNumber = 4 }));
+        var reassembled = Assert.IsType<CesReassembledMessage>(reassembler.Add(middle));
+        var received = new CesApplicationEventReader("saas").Read(reassembled);
 
-        Assert.Equal(fixture.EventId, received.EventId);
-        Assert.Equal(fixture.LetterId, received.LetterId);
-        Assert.Equal(fixture.RequestId, received.RequestId);
-        Assert.Equal(fixture.PayloadJson, received.PayloadJson);
+        Assert.Equal(fixture.Event.EventId, received.EventId);
+        Assert.Equal(fixture.Event.Data.LetterId, received.LetterId);
+        Assert.Equal(fixture.Event.Data.RequestId, received.RequestId);
+        Assert.Equal(fixture.PayloadJson, Encoding.UTF8.GetString(received.PayloadUtf8));
 
         Assert.Null(reassembler.Add(first));
         Assert.Null(reassembler.Add(middle));
-        var replay = Assert.IsType<LetterSubmittedEvent>(reassembler.Add(final));
-        Assert.Equal(received, replay);
+        var replay = Assert.IsType<CesReassembledMessage>(reassembler.Add(final));
+        var replayedEvent = new CesApplicationEventReader("saas").Read(replay);
+        Assert.Equal(received.EventId, replayedEvent.EventId);
+        Assert.Equal(received.PayloadUtf8, replayedEvent.PayloadUtf8);
         reassembler.ThrowIfIncomplete();
     }
 
     [Fact]
     public void Incomplete_logical_message_is_reported_without_echoing_payload_data()
     {
-        const string privateMarker = "synthetic-private-marker";
-        var fixture = CreateFixture(privateMarker);
+        var fixture = CreateFixture("synthetic-private-marker");
         var reassembler = new CesChangeEventReassembler();
 
-        Assert.Null(reassembler.Add(new CesEventSegment(fixture.LogicalId, 0, false, fixture.CesData[..8])));
+        Assert.Null(reassembler.Add(Segment(0, false, fixture.CesData[..8], 1)));
         var exception = Assert.Throws<InvalidDataException>(reassembler.ThrowIfIncomplete);
 
-        Assert.DoesNotContain(privateMarker, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-private-marker", exception.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -55,58 +58,53 @@ public sealed class LetterSubmittedProbeTests
     public void Rejects_unsupported_CES_envelopes(string propertyName, string value)
     {
         var fixture = CreateFixture();
-        var body = CreateEnvelope(fixture.LogicalId, 0, true, fixture.CesData, propertyName, value);
+        var body = CreateEnvelope(fixture.CesData, propertyName, value);
 
         var exception = Assert.Throws<InvalidDataException>(() =>
-            CesChangeEventReassembler.Parse(Encoding.UTF8.GetBytes(body)));
+            CesChangeEventReassembler.Parse(Encoding.UTF8.GetBytes(body), 0));
 
         Assert.DoesNotContain(fixture.PayloadMarker, exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Rejects_a_CES_source_with_an_unapproved_table_schema()
+    public void Reader_rejects_an_unapproved_CES_table_or_column_schema()
     {
-        var fixture = CreateFixture(tableName: "ChildrenLetters");
-        var reassembler = new CesChangeEventReassembler();
-        var segment = new CesEventSegment(fixture.LogicalId, 0, true, fixture.CesData);
+        var wrongTable = CreateFixture(tableName: "ChildrenLetters");
+        var tableException = Assert.Throws<InvalidDataException>(() =>
+            new CesApplicationEventReader("saas").Read(
+                new CesReassembledMessage("logical", wrongTable.CesData, [1])));
+        Assert.DoesNotContain(wrongTable.PayloadMarker, tableException.Message, StringComparison.Ordinal);
 
-        var exception = Assert.Throws<InvalidDataException>(() => reassembler.Add(segment));
-
-        Assert.DoesNotContain(fixture.PayloadMarker, exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Rejects_an_unrecognized_CES_column_schema()
-    {
-        var fixture = CreateFixture(firstColumnName: "UnrecognizedEventId");
-        var reassembler = new CesChangeEventReassembler();
-
-        var exception = Assert.Throws<InvalidDataException>(() =>
-            reassembler.Add(new CesEventSegment(fixture.LogicalId, 0, true, fixture.CesData)));
-
-        Assert.DoesNotContain(fixture.PayloadMarker, exception.Message, StringComparison.Ordinal);
+        var wrongColumn = CreateFixture(firstColumnName: "UnrecognizedEventId");
+        var columnException = Assert.Throws<InvalidDataException>(() =>
+            new CesApplicationEventReader("saas").Read(
+                new CesReassembledMessage("logical", wrongColumn.CesData, [2])));
+        Assert.DoesNotContain(wrongColumn.PayloadMarker, columnException.Message, StringComparison.Ordinal);
     }
 
     private static ProbeFixture CreateFixture(
-        string payloadMarker = "solo-dati-sintetici",
+        string payloadMarker = "synthetic-only",
         string tableName = "ChildrenIntegrationEvents",
         string firstColumnName = "EventId")
     {
         var eventId = Guid.Parse("11111111-1111-1111-1111-111111111111");
         var letterId = Guid.Parse("22222222-2222-2222-2222-222222222222");
         var requestId = Guid.Parse("33333333-3333-3333-3333-333333333333");
-        const string logicalId = "00000001:00000001:0001";
         var occurredAt = new DateTimeOffset(2026, 12, 24, 18, 30, 0, TimeSpan.Zero);
-        var payloadJson = Encoding.UTF8.GetString(new IntegrationEventSerializer().Serialize(
-            new ChildrenLetterSubmittedV1(
-                eventId,
-                occurredAt,
+        var integrationEvent = new ChildrenLetterSubmittedV2(
+            eventId,
+            occurredAt,
+            new ChildrenRegistrationV2(
                 letterId,
                 requestId,
-                new ChildrenLetterSubmittedData(
-                    "Bambino Sintetico",
-                    "sintetico@example.invalid",
-                    payloadMarker))).PayloadUtf8.Span);
+                Guid.NewGuid(),
+                2026,
+                "Bambino Sintetico",
+                "sintetico@example.invalid",
+                payloadMarker,
+                [new RegisteredWishV2(Guid.NewGuid(), 1, "un desiderio", null)]));
+        var payloadJson = Encoding.UTF8.GetString(
+            new ChildrenIntegrationEventSerializer().Serialize(integrationEvent).PayloadUtf8.Span);
         var columns = new[]
         {
             Column(firstColumnName, "uniqueidentifier", 0),
@@ -123,7 +121,7 @@ public sealed class LetterSubmittedProbeTests
             EventId = eventId.ToString("D"),
             LetterId = letterId.ToString("D"),
             RequestId = requestId.ToString("D"),
-            EventType = ChildrenLetterSubmittedV1.EventType,
+            EventType = ChildrenLetterSubmittedV2.EventType,
             OccurredAtUtc = occurredAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
             PayloadJson = payloadJson,
             TraceParent = (string?)null,
@@ -149,18 +147,12 @@ public sealed class LetterSubmittedProbeTests
             },
             eventrow = new { old = "{}", current }
         });
-        return new ProbeFixture(logicalId, eventId, letterId, requestId, occurredAt, payloadJson, data, payloadMarker);
+        return new ProbeFixture(integrationEvent, payloadJson, data, payloadMarker);
     }
 
     private static object Column(string name, string type, int index) => new { name, type, index };
 
-    private static string CreateEnvelope(
-        string logicalId,
-        int segmentIndex,
-        bool finalSegment,
-        string data,
-        string changedProperty,
-        string changedValue)
+    private static string CreateEnvelope(string data, string changedProperty, string changedValue)
     {
         var envelope = new Dictionary<string, object>
         {
@@ -168,23 +160,31 @@ public sealed class LetterSubmittedProbeTests
             ["type"] = "com.microsoft.SQL.CES.DML.V1",
             ["source"] = "/",
             ["id"] = Guid.NewGuid().ToString("D"),
-            ["logicalid"] = logicalId,
+            ["logicalid"] = "logical",
             ["datacontenttype"] = "application/json",
             ["operation"] = "INS",
-            ["segmentindex"] = segmentIndex,
-            ["finalsegment"] = finalSegment,
+            ["segmentindex"] = 0,
+            ["finalsegment"] = true,
             ["data"] = data
         };
         envelope[changedProperty] = changedValue;
         return JsonSerializer.Serialize(envelope);
     }
 
+    private static CesEventSegment Segment(int index, bool final, string data, long sequenceNumber) =>
+        new(
+            "00000001:00000001:0001",
+            Guid.NewGuid().ToString("D"),
+            index,
+            final,
+            data,
+            "/",
+            "com.microsoft.SQL.CES.DML.V1",
+            "INS",
+            sequenceNumber);
+
     private sealed record ProbeFixture(
-        string LogicalId,
-        Guid EventId,
-        Guid LetterId,
-        Guid RequestId,
-        DateTimeOffset OccurredAt,
+        ChildrenLetterSubmittedV2 Event,
         string PayloadJson,
         string CesData,
         string PayloadMarker);

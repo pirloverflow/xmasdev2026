@@ -8,6 +8,8 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(5);
     private const string OwnershipConfirmation =
         "I_CONFIRM_THE_CHILDREN_SQL_AND_EVENT_HUB_ARE_DEDICATED_TO_THIS_TEST_RUN";
+    private const string StreamingOwnershipConfirmation =
+        "I_CONFIRM_THE_CHILDREN_SOURCE_TARGET_EVENT_HUBS_AND_CHECKPOINT_CONTAINER_ARE_DEDICATED_TO_THIS_TEST_RUN";
 
     public static void ValidateAzureTestEnvironment()
     {
@@ -43,7 +45,37 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
             throw new InvalidOperationException(
                 "Runtime, migrations, and test-probe SQL connections must use distinct principals.");
         }
+
+        if (IsStreamingAdapterTestEnabled)
+        {
+            if (!string.Equals(
+                    GetRequiredEnvironmentVariable("CHILDREN_TEST_STREAMING_OWNERSHIP_CONFIRMATION"),
+                    StreamingOwnershipConfirmation,
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "The live streaming adapter test requires explicit ownership confirmation for source, target, and checkpoint resources.");
+            }
+
+            foreach (var name in new[]
+            {
+                "CHILDREN_TEST_CES_SOURCE_NAMESPACE",
+                "CHILDREN_TEST_TARGET_EVENTHUB_NAMESPACE",
+                "CHILDREN_TEST_CES_SOURCE_DATABASE",
+                "CHILDREN_TEST_STREAMING_CHECKPOINT_CONTAINER_URI",
+                "CHILDREN_TEST_TARGET_EVENTHUBS_CONNECTION_STRING"
+            })
+            {
+                _ = GetRequiredEnvironmentVariable(name);
+            }
+        }
     }
+
+    public static bool IsStreamingAdapterTestEnabled =>
+        string.Equals(
+            Environment.GetEnvironmentVariable("CHILDREN_TEST_STREAMING_ADAPTER_ENABLED"),
+            "true",
+            StringComparison.OrdinalIgnoreCase);
 
     public async Task VerifyAzureContextAsync(CancellationToken cancellationToken)
     {
@@ -235,9 +267,14 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
 
     private sealed record CommandResult(string StandardOutput, int ExitCode);
 
-    private static Dictionary<string, string> GetAppHostEnvironment() =>
-        new(StringComparer.OrdinalIgnoreCase)
+    private static Dictionary<string, string> GetAppHostEnvironment()
+    {
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["CHILDREN_AI_ENDPOINT"] = "https://children-ai-test.invalid",
+            ["CHILDREN_AI_DEPLOYMENT"] = "children-test-fake",
+            ["CHILDREN_ANALYSIS_REVISION"] = "children-test-fake-v1",
+            ["CHILDREN_ANALYSIS_TEST_FAKE"] = "true",
             ["Parameters__eventHubNamespace"] =
                 GetRequiredEnvironmentVariable("CHILDREN_TEST_EVENT_HUB_NAMESPACE"),
             ["Parameters__cesMasterKeyPassword"] =
@@ -249,6 +286,33 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
             ["ConnectionStrings__ChildrenTestProbe"] =
                 GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_PROBE_CONNECTION")
         };
+        if (!IsSantaClausLiveIntegrationEnabled)
+        {
+            environment["CHILDREN_TEST_EXCLUDE_SANTACLAUS"] = "true";
+        }
+
+        if (IsStreamingAdapterTestEnabled)
+        {
+            environment["CHILDREN_STREAMING_ADAPTER_ENABLED"] = "true";
+            environment["SANTA_USE_LOCAL_TRANSPORTS"] = "false";
+            environment["CHILDREN_CES_SOURCE_NAMESPACE"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_CES_SOURCE_NAMESPACE");
+            environment["CHILDREN_TARGET_EVENTHUB_NAMESPACE"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_TARGET_EVENTHUB_NAMESPACE");
+            environment["CHILDREN_CES_SOURCE_DATABASE"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_CES_SOURCE_DATABASE");
+            environment["CHILDREN_STREAMING_CHECKPOINT_CONTAINER_URI"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_STREAMING_CHECKPOINT_CONTAINER_URI");
+        }
+
+        return environment;
+    }
+
+    public static bool IsSantaClausLiveIntegrationEnabled =>
+        string.Equals(
+            Environment.GetEnvironmentVariable("SANTACLAUS_RUN_LIVE_INTEGRATION"),
+            "true",
+            StringComparison.OrdinalIgnoreCase);
 
     private static string GetRequiredEnvironmentVariable(string name) =>
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name))

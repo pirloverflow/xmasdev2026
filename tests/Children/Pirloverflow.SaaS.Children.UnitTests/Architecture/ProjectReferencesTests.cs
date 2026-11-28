@@ -18,6 +18,7 @@ public sealed class ProjectReferencesTests
             ["Children.Domain"] = [],
             ["Children.Application"] = ["Children.Domain", "Children.Contracts", "Children.IntegrationEvents"],
             ["Children.Infrastructure"] = ["Children.Application", "Children.Domain", "Children.IntegrationEvents"],
+            ["Children.StreamingAdapter"] = ["Children.Infrastructure", "ServiceDefaults"],
             ["Children.IntegrationEvents"] = [],
             ["Migrations"] = ["Children.Infrastructure", "SantaClaus.Infrastructure"],
             ["ServiceDefaults"] = []
@@ -44,6 +45,11 @@ public sealed class ProjectReferencesTests
         Assert.Equal(["Muflone"], packageNames);
         Assert.DoesNotContain("Microsoft.EntityFrameworkCore", packageNames);
         Assert.DoesNotContain("Microsoft.Data.SqlClient", packageNames);
+        Assert.DoesNotContain(packageNames, packageName =>
+            packageName.StartsWith("Microsoft.Agents.AI", StringComparison.Ordinal)
+            || packageName.StartsWith("Azure.AI.", StringComparison.Ordinal)
+            || packageName.StartsWith("Azure.Messaging.", StringComparison.Ordinal)
+            || packageName.StartsWith("Azure.Storage.", StringComparison.Ordinal));
 
         foreach (var project in new[] { "Children.Contracts", "Children.IntegrationEvents" })
         {
@@ -51,6 +57,43 @@ public sealed class ProjectReferencesTests
             Assert.DoesNotContain(document.Descendants(), element =>
                 element.Name.LocalName is "ProjectReference" or "PackageReference");
         }
+    }
+
+    [Fact]
+    public void Children_persistence_uses_one_infrastructure_context_and_central_migrations()
+    {
+        var childrenSource = Path.Combine(Root, "src", "Children");
+        var contextDeclarations = Directory.EnumerateFiles(childrenSource, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(path => Regex.Matches(File.ReadAllText(path), @"\bclass\s+(\w+)[^{;]*:\s*DbContext\b")
+                .Select(match => (Path: path, Type: match.Groups[1].Value)))
+            .ToArray();
+
+        var context = Assert.Single(contextDeclarations);
+        Assert.Equal("ChildrenDbContext", context.Type);
+        Assert.Equal(
+            Path.Combine(childrenSource, "Pirloverflow.SaaS.Children.Infrastructure", "ChildrenDbContext.cs"),
+            context.Path);
+
+        var infrastructureHelper = File.ReadAllText(Path.Combine(
+            childrenSource,
+            "Pirloverflow.SaaS.Children.Infrastructure",
+            "InfrastructureHelper.cs"));
+        Assert.Contains(".MigrationsAssembly(\"Pirloverflow.SaaS.Migrations\")", infrastructureHelper, StringComparison.Ordinal);
+
+        var migrationFactory = File.ReadAllText(Path.Combine(
+            Root,
+            "src",
+            "Pirloverflow.SaaS.Migrations",
+            "DesignTime",
+            "ChildrenMigrationContextFactory.cs"));
+        Assert.Contains(".MigrationsAssembly(\"Pirloverflow.SaaS.Migrations\")", migrationFactory, StringComparison.Ordinal);
+        Assert.Contains(
+            Path.GetFullPath(ProjectPath("Children.Infrastructure")),
+            GetProjectReferences(ProjectPath("Migrations"))
+                .Select(reference => Path.GetFullPath(ProjectPath(reference))),
+            StringComparer.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -129,7 +172,7 @@ public sealed class ProjectReferencesTests
         }
 
         var appHostPath = Path.Combine(Root, "src", "Pirloverflow.SaaS.AppHost", "apphost.cs");
-        Assert.Equal(4, Regex.Matches(File.ReadAllText(appHostPath), "AddCSharpApp\\(").Count);
+        Assert.Equal(5, Regex.Matches(File.ReadAllText(appHostPath), "AddCSharpApp\\(").Count);
         Assert.DoesNotContain("AddProject(", File.ReadAllText(appHostPath), StringComparison.Ordinal);
     }
 
@@ -159,7 +202,8 @@ public sealed class ProjectReferencesTests
             new[]
             {
                 Path.GetFullPath(ProjectPath("Children.Infrastructure")),
-                Path.GetFullPath(Path.Combine(Root, "tests", "Children", "Pirloverflow.SaaS.Children.IntegrationTests", "Pirloverflow.SaaS.Children.IntegrationTests.csproj"))
+                Path.GetFullPath(Path.Combine(Root, "tests", "Children", "Pirloverflow.SaaS.Children.IntegrationTests", "Pirloverflow.SaaS.Children.IntegrationTests.csproj")),
+                Path.GetFullPath(Path.Combine(Root, "tests", "Children", "Pirloverflow.SaaS.Children.EndToEndTests", "Pirloverflow.SaaS.Children.EndToEndTests.csproj"))
             }.Order(StringComparer.Ordinal),
             eventHubsReferences.Order(StringComparer.Ordinal));
 
@@ -197,13 +241,25 @@ public sealed class ProjectReferencesTests
         Assert.DoesNotContain("Aspire.Hosting.Azure.Sql", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("Aspire.Hosting.Azure.Sql", packageProps, StringComparison.Ordinal);
 
-        var webStart = appHost.IndexOf("\"children-web\"", StringComparison.Ordinal);
+        var webStart = appHost.IndexOf(
+            "builder.AddCSharpApp(\r\n        \"children-web\"",
+            StringComparison.Ordinal);
+        if (webStart < 0)
+        {
+            webStart = appHost.IndexOf(
+                "builder.AddCSharpApp(\n        \"children-web\"",
+                StringComparison.Ordinal);
+        }
+
         Assert.True(webStart >= 0);
-        var santaWebApiStart = appHost.IndexOf("var santaWebApi", webStart, StringComparison.Ordinal);
-        Assert.True(santaWebApiStart > webStart);
-        var webBlock = appHost[webStart..santaWebApiStart];
+        var webEnd = appHost.IndexOf(".WithReference(childrenWebApi);", webStart, StringComparison.Ordinal);
+        Assert.True(webEnd > webStart);
+        var webBlock = appHost[webStart..webEnd];
         Assert.DoesNotContain("runtimeSqlConnection", webBlock, StringComparison.Ordinal);
         Assert.DoesNotContain("migrationsSqlConnection", webBlock, StringComparison.Ordinal);
+        Assert.DoesNotContain("childrenLetters", webBlock, StringComparison.Ordinal);
+        Assert.DoesNotContain("EventHubsNamespace", webBlock, StringComparison.Ordinal);
+        Assert.DoesNotContain("Replay", webBlock, StringComparison.Ordinal);
     }
 
     private static string[] GetProjectReferences(string projectPath) =>
@@ -230,6 +286,7 @@ public sealed class ProjectReferencesTests
             "Children.Domain" => @"src\Children\Pirloverflow.SaaS.Children.Domain\Pirloverflow.SaaS.Children.Domain.csproj",
             "Children.Application" => @"src\Children\Pirloverflow.SaaS.Children.Application\Pirloverflow.SaaS.Children.Application.csproj",
             "Children.Infrastructure" => @"src\Children\Pirloverflow.SaaS.Children.Infrastructure\Pirloverflow.SaaS.Children.Infrastructure.csproj",
+            "Children.StreamingAdapter" => @"src\Children\Pirloverflow.SaaS.Children.StreamingAdapter\Pirloverflow.SaaS.Children.StreamingAdapter.csproj",
             "Children.IntegrationEvents" => @"src\Contracts\Pirloverflow.SaaS.Children.IntegrationEvents\Pirloverflow.SaaS.Children.IntegrationEvents.csproj",
             "Migrations" => @"src\Pirloverflow.SaaS.Migrations\Pirloverflow.SaaS.Migrations.csproj",
             "ServiceDefaults" => @"src\Pirloverflow.SaaS.ServiceDefaults\Pirloverflow.SaaS.ServiceDefaults.csproj",

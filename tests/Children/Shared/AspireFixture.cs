@@ -19,6 +19,8 @@ public sealed class AspireFixture : IAsyncLifetime
 
     public Uri DatabaseProbeUri { get; private set; } = null!;
 
+    public bool StreamingAdapterEnabled => AspireCli.IsStreamingAdapterTestEnabled;
+
     public Task InitializeAsync() => InitializeCoreAsync(expectMigrationFailure: false);
 
     public Task InitializeWithMigrationFailureAsync() =>
@@ -58,6 +60,18 @@ public sealed class AspireFixture : IAsyncLifetime
                 await _cli.BuildProjectAsync(projectPath, timeout.Token);
             }
 
+            if (StreamingAdapterEnabled)
+            {
+                await _cli.BuildProjectAsync(
+                    Path.Combine(
+                        _snapshotRoot,
+                        "src",
+                        "Children",
+                        "Pirloverflow.SaaS.Children.StreamingAdapter",
+                        "Pirloverflow.SaaS.Children.StreamingAdapter.csproj"),
+                    timeout.Token);
+            }
+
             await _cli.VerifyVersionAsync(timeout.Token);
             await _cli.VerifyAzureContextAsync(timeout.Token);
             _ownsAppHost = true;
@@ -83,12 +97,14 @@ public sealed class AspireFixture : IAsyncLifetime
             await WaitForResourceAsync("children-webapi", timeout.Token);
             await WaitForResourceAsync("children-web", timeout.Token);
             await WaitForResourceAsync("children-test-probe", timeout.Token);
-            if (string.Equals(
-                    Environment.GetEnvironmentVariable("SANTACLAUS_RUN_LIVE_INTEGRATION"),
-                    "true",
-                    StringComparison.OrdinalIgnoreCase))
+            if (AspireCli.IsSantaClausLiveIntegrationEnabled)
             {
                 await WaitForResourceAsync("santaclaus-webapi", timeout.Token);
+            }
+
+            if (StreamingAdapterEnabled)
+            {
+                await WaitForResourceAsync("children-streaming-adapter", timeout.Token);
             }
 
             await RefreshEndpointsAsync(timeout.Token);
@@ -156,6 +172,19 @@ public sealed class AspireFixture : IAsyncLifetime
         await RefreshEndpointsAsync(timeout.Token);
     }
 
+    public async Task RestartStreamingAdapterAsync()
+    {
+        if (!StreamingAdapterEnabled || !_ownsAppHost || _cli is null)
+        {
+            throw new InvalidOperationException("The fixture does not own a running streaming adapter.");
+        }
+
+        using var timeout = new CancellationTokenSource(ReadinessTimeout);
+        await _cli.ExecuteResourceCommandAsync("children-streaming-adapter", "stop", timeout.Token);
+        await _cli.ExecuteResourceCommandAsync("children-streaming-adapter", "start", timeout.Token);
+        await WaitForResourceAsync("children-streaming-adapter", timeout.Token);
+    }
+
     public async Task WaitForResourceAsync(string resourceName, CancellationToken cancellationToken = default)
     {
         await _cli!.WaitAsync(resourceName, ReadinessTimeout, cancellationToken);
@@ -164,13 +193,16 @@ public sealed class AspireFixture : IAsyncLifetime
     private async Task RefreshEndpointsAsync(CancellationToken cancellationToken)
     {
         using var description = JsonDocument.Parse(await _cli!.DescribeAsync(cancellationToken));
+        var includeSantaClaus = AspireCli.IsSantaClausLiveIntegrationEnabled;
+        if (!includeSantaClaus && ContainsSantaClausResource(description.RootElement))
+        {
+            throw new InvalidOperationException("The Children test AppHost must not include SantaClaus hosts.");
+        }
+
         ChildrenWebApiUri = FindResourceEndpoint(description.RootElement, "children-webapi");
         ChildrenWebUri = FindResourceEndpoint(description.RootElement, "children-web");
         DatabaseProbeUri = FindResourceEndpoint(description.RootElement, "children-test-probe");
-        if (string.Equals(
-                Environment.GetEnvironmentVariable("SANTACLAUS_RUN_LIVE_INTEGRATION"),
-                "true",
-                StringComparison.OrdinalIgnoreCase))
+        if (includeSantaClaus)
         {
             SantaClausWebApiUri = FindResourceEndpoint(description.RootElement, "santaclaus-webapi");
         }
@@ -228,6 +260,17 @@ public sealed class AspireFixture : IAsyncLifetime
             (property.Name == "name" || property.Name == "displayName")
             && property.Value.ValueKind == JsonValueKind.String
             && property.Value.GetString() == expectedName);
+
+    private static bool ContainsSantaClausResource(JsonElement document) =>
+        document.TryGetProperty("resources", out var resources)
+        && resources.ValueKind == JsonValueKind.Array
+        && resources.EnumerateArray().Any(resource =>
+            resource.ValueKind == JsonValueKind.Object
+            && resource.EnumerateObject().Any(property =>
+                (property.Name is "name" or "displayName")
+                && property.Value.ValueKind == JsonValueKind.String
+                && property.Value.GetString() is { } name
+                && name.StartsWith("santaclaus-", StringComparison.OrdinalIgnoreCase)));
 
     private static bool HasResourceState(JsonElement document, string resourceName, string expectedState) =>
         document.TryGetProperty("resources", out var resources)

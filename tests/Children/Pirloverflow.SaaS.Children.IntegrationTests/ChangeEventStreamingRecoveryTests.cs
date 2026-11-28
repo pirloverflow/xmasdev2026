@@ -1,16 +1,16 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using System.Text;
+using System.Text.Json;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
-using Pirloverflow.SaaS.Children.IntegrationEvents;
 using Pirloverflow.SaaS.Children.IntegrationTests.Messaging;
 using Pirloverflow.SaaS.Children.Testing;
 
 namespace Pirloverflow.SaaS.Children.IntegrationTests;
 
 [Collection(AspireFixtureCollection.Name)]
+[Trait("Category", "LiveCes")]
 public sealed class ChangeEventStreamingRecoveryTests(AspireFixture fixture) : IClassFixture<AspireFixture>
 {
     [Fact]
@@ -32,7 +32,7 @@ public sealed class ChangeEventStreamingRecoveryTests(AspireFixture fixture) : I
         var requestId = Guid.NewGuid();
         const string childName = "Bambino CES Recovery";
         const string childEmail = "recovery@example.invalid";
-        const string text = "Contenuto sintetico dopo il riavvio della WebApi.";
+        const string text = "Contenuto sintetico dopo il riavvio: vorrei un razzo immaginario.";
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/letters")
         {
@@ -51,11 +51,11 @@ public sealed class ChangeEventStreamingRecoveryTests(AspireFixture fixture) : I
         var receivedActivity = await probeActivity.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var snapshot = await database.GetFromJsonAsync<DatabaseSnapshot>($"/snapshot/{requestId:D}")
             ?? throw new InvalidOperationException("The database probe returned an empty response.");
-        Assert.Equal(1, snapshot.EventCount);
+        Assert.Equal(1, snapshot.IntegrationEventCount);
         Assert.Equal(snapshot.EventId, received.EventId);
         Assert.Equal(receipt.LetterId, received.LetterId);
         Assert.Equal(requestId, received.RequestId);
-        Assert.Equal(SerializePayload(received.EventId, receipt, childName, childEmail, text), received.PayloadJson);
+        AssertV2Payload(received.PayloadJson, received.EventId, receipt, childName, childEmail, text);
         Assert.Equal(requestId.ToString("D"), receivedActivity.GetTagItem("children.request_id"));
         Assert.Equal(received.LetterId.ToString("D"), receivedActivity.GetTagItem("children.letter_id"));
         Assert.Equal(received.EventId.ToString("D"), receivedActivity.GetTagItem("children.event_id"));
@@ -63,19 +63,27 @@ public sealed class ChangeEventStreamingRecoveryTests(AspireFixture fixture) : I
         Assert.Equal(1, ces.DeliveryCount);
     }
 
-    private static string SerializePayload(
+    private static void AssertV2Payload(
+        string payloadJson,
         Guid eventId,
         SubmissionReceipt receipt,
         string childName,
         string childEmail,
-        string text) =>
-        Encoding.UTF8.GetString(new IntegrationEventSerializer().Serialize(
-            new ChildrenLetterSubmittedV1(
-                eventId,
-                receipt.SubmittedAt,
-                receipt.LetterId,
-                receipt.RequestId,
-                new ChildrenLetterSubmittedData(childName, childEmail, text))).PayloadUtf8.Span);
+        string text)
+    {
+        using var document = JsonDocument.Parse(payloadJson);
+        var root = document.RootElement;
+        var data = root.GetProperty("data");
+        Assert.Equal("children.letter-submitted.v2", root.GetProperty("type").GetString());
+        Assert.Equal(eventId, root.GetProperty("id").GetGuid());
+        Assert.Equal(receipt.LetterId, root.GetProperty("correlationid").GetGuid());
+        Assert.Equal(receipt.RequestId, root.GetProperty("causationid").GetGuid());
+        Assert.Equal(receipt.SubmittedAt, root.GetProperty("time").GetDateTimeOffset());
+        Assert.Equal(childName, data.GetProperty("childName").GetString());
+        Assert.Equal(childEmail, data.GetProperty("childEmail").GetString());
+        Assert.Equal(text, data.GetProperty("originalText").GetString());
+        Assert.NotEmpty(data.GetProperty("wishes").EnumerateArray());
+    }
 
     private static HttpClient CreateLocalClient(Uri endpoint)
     {
@@ -98,5 +106,5 @@ public sealed class ChangeEventStreamingRecoveryTests(AspireFixture fixture) : I
             ? Environment.GetEnvironmentVariable(name)!
             : throw new InvalidOperationException($"The required test setting '{name}' is not configured.");
 
-    private sealed record DatabaseSnapshot(int EventCount, Guid? EventId);
+    private sealed record DatabaseSnapshot(int IntegrationEventCount, Guid? EventId);
 }

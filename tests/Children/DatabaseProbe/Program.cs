@@ -28,6 +28,22 @@ app.MapGet(
             ? null
             : await context.IntegrationEvents.AsNoTracking()
                 .SingleOrDefaultAsync(item => item.RequestId == requestId, cancellationToken);
+        var domainEventCount = request is null
+            ? 0
+            : await context.DomainEvents.AsNoTracking()
+                .CountAsync(item => item.RequestId == requestId, cancellationToken);
+        var analysisJobCount = request is null
+            ? 0
+            : await context.LetterAnalysisJobs.AsNoTracking()
+                .CountAsync(item => item.LetterId == request.LetterId, cancellationToken);
+        var domainEvent = request is null
+            ? null
+            : await context.DomainEvents.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.RequestId == requestId, cancellationToken);
+        var analysisJob = request is null
+            ? null
+            : await context.LetterAnalysisJobs.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.LetterId == request.LetterId, cancellationToken);
         await context.Database.OpenConnectionAsync(cancellationToken);
         await using var command = context.Database.GetDbConnection().CreateCommand();
         command.CommandText = "SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128));";
@@ -42,6 +58,8 @@ app.MapGet(
                 N'ChildrenLetters',
                 N'ChildrenSubmissionRequests',
                 N'ChildrenIntegrationEvents',
+                N'ChildrenDomainEvents',
+                N'ChildrenLetterAnalysisJobs',
                 N'ChildrenEfMigrationsHistory')
             ORDER BY TABLE_NAME
             """;
@@ -61,12 +79,18 @@ app.MapGet(
             requestId,
             requestCount = request is null ? 0 : 1,
             letterCount = letter is null ? 0 : 1,
-            eventCount = integrationEvent is null ? 0 : 1,
+            integrationEventCount = integrationEvent is null ? 0 : 1,
+            domainEventCount,
+            analysisJobCount,
             letterId = letter?.LetterId,
             childName = letter?.ChildName,
             childEmail = letter?.ChildEmail,
             originalText = letter?.OriginalText,
             eventId = integrationEvent?.EventId,
+            domainEventId = domainEvent?.DomainEventId,
+            plannedIntegrationEventId = analysisJob?.PlannedIntegrationEventId,
+            analysisState = analysisJob?.State,
+            requestBodyHash = request?.RequestBodyHash,
             submittedAtUtc = letter?.SubmittedAtUtc,
             payloadBytes = integrationEvent is null
                 ? (int?)null
@@ -77,14 +101,14 @@ app.MapGet(
         });
     });
 app.MapPost(
-    "/test/fail-event-insert",
+    "/test/fail-domain-event-insert",
     async (IDbContextFactory<ChildrenDbContext> contextFactory, CancellationToken cancellationToken) =>
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         await context.Database.ExecuteSqlRawAsync(
             """
-            CREATE OR ALTER TRIGGER [dbo].[ChildrenTestFailEventInsert]
-            ON [dbo].[ChildrenIntegrationEvents]
+            CREATE OR ALTER TRIGGER [dbo].[ChildrenTestFailDomainEventInsert]
+            ON [dbo].[ChildrenDomainEvents]
             INSTEAD OF INSERT
             AS
             BEGIN
@@ -95,12 +119,12 @@ app.MapPost(
         return Results.NoContent();
     });
 app.MapDelete(
-    "/test/fail-event-insert",
+    "/test/fail-domain-event-insert",
     async (IDbContextFactory<ChildrenDbContext> contextFactory, CancellationToken cancellationToken) =>
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         await context.Database.ExecuteSqlRawAsync(
-            "DROP TRIGGER IF EXISTS [dbo].[ChildrenTestFailEventInsert];",
+            "DROP TRIGGER IF EXISTS [dbo].[ChildrenTestFailDomainEventInsert];",
             cancellationToken);
         return Results.NoContent();
     });

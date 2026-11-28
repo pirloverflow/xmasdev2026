@@ -4,7 +4,6 @@ using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Application.Diagnostics;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
-using Pirloverflow.SaaS.Children.Domain.Letters;
 using Pirloverflow.SaaS.Children.Testing;
 
 namespace Pirloverflow.SaaS.Children.IntegrationTests;
@@ -21,7 +20,7 @@ public sealed class SubmissionDiagnosticsTests
         Activity? stoppedActivity = null;
         using var listener = new ActivityListener
         {
-            ShouldListenTo = source => source.Name == SubmissionDiagnostics.ActivitySourceName,
+            ShouldListenTo = source => source.Name == LetterProcessDiagnostics.ActivitySourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
                 ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity => stoppedActivity = activity
@@ -32,8 +31,8 @@ public sealed class SubmissionDiagnosticsTests
         var logger = new CapturingLogger<SubmitLetterHandler>();
         var handler = new SubmitLetterHandler(
             new SuccessfulSubmissionStore(),
-            new IntegrationEventSerializer(),
             TimeProvider.System,
+            2026,
             logger);
         var result = await handler.HandleAsync(requestId, new SubmitLetterRequest
         {
@@ -47,7 +46,7 @@ public sealed class SubmissionDiagnosticsTests
         var tags = activity.Tags.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         Assert.Equal(requestId.ToString("D"), tags["children.request_id"]);
         Assert.Equal(result.LetterId!.Value, tags["children.letter_id"]);
-        Assert.Equal(result.EventId!.Value.ToString("D"), tags["children.event_id"]);
+        Assert.False(tags.ContainsKey("children.event_id"));
         Assert.Equal(nameof(SubmissionResultKind.Registered), tags["children.submission.outcome"]);
 
         var diagnosticText = string.Join(
@@ -78,16 +77,21 @@ public sealed class SubmissionDiagnosticsTests
             Messages.Add(formatter(state, exception));
     }
 
-    private sealed class SuccessfulSubmissionStore : ISubmissionStore
+    private sealed class SuccessfulSubmissionStore : ILetterEventStore
     {
-        public Task<StoredSubmission?> FindByRequestIdAsync(
+        public Task<LetterRegistrationReceipt?> FindByRequestIdAsync(
             Guid requestId,
             CancellationToken cancellationToken) =>
-            Task.FromResult<StoredSubmission?>(null);
+            Task.FromResult<LetterRegistrationReceipt?>(null);
 
-        public Task<SubmissionCommitOutcome> CommitAsync(
-            SubmissionCommit submission,
+        public Task<IReadOnlyList<StoredLetterDomainEvent>> ReadStreamAsync(
+            Guid letterId,
             CancellationToken cancellationToken) =>
-            Task.FromResult(SubmissionCommitOutcome.Registered);
+            Task.FromResult<IReadOnlyList<StoredLetterDomainEvent>>([]);
+
+        public Task<LetterRegistrationCommitOutcome> CommitRegistrationAsync(
+            LetterRegistrationCommit registration,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(LetterRegistrationCommitOutcome.Registered);
     }
 }

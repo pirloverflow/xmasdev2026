@@ -1,29 +1,27 @@
+using Azure.Core;
+using Azure.Identity;
+using Azure.Messaging.EventHubs.Producer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using Pirloverflow.SaaS.Children.Infrastructure.Configuration;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
-using Pirloverflow.SaaS.Children.Application.SubmitLetter;
-using Pirloverflow.SaaS.Children.Infrastructure.Messaging;
+using Pirloverflow.SaaS.Children.Application.AnalyzeLetter;
+using Pirloverflow.SaaS.Children.Infrastructure.Analysis;
+using Pirloverflow.SaaS.Children.Infrastructure.Configuration;
 using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 using Pirloverflow.SaaS.Children.Infrastructure.Serialization;
+using Pirloverflow.SaaS.Children.Infrastructure.Messaging.Ces;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure;
 
 public static class InfrastructureHelper
 {
-    public static IServiceCollection AddChildrenInfrastructure(
+    public static IServiceCollection AddChildrenPersistence(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddSingleton<IValidateOptions<ChildrenOptions>, ChildrenOptionsValidator>();
-        services.AddSingleton<IValidateOptions<ChildrenOptions>, ChildrenEventHubsConnectionValidator>();
-        services.AddOptions<ChildrenOptions>()
-            .Bind(configuration.GetSection(ChildrenOptions.SectionName))
-            .ValidateOnStart();
-        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.Configure<ChildrenOptions>(configuration.GetSection(ChildrenOptions.SectionName));
 
         var connectionString = configuration.GetConnectionString("SqlServer");
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -35,13 +33,65 @@ public static class InfrastructureHelper
             options.UseSqlServer(connectionString, sql => sql
                 .MigrationsHistoryTable("ChildrenEfMigrationsHistory", "dbo")
                 .MigrationsAssembly("Pirloverflow.SaaS.Migrations")));
-        services.AddSingleton<IIntegrationEventSerializer, ChildrenIntegrationEventSerializer>();
-        services.AddSingleton<IEventHubsCapacityProbe, EventHubsCapacityProbe>();
-        services.AddScoped<ISubmissionV2Store, ChildrenSubmissionV2Store>();
-        services.AddScoped<SubmitLetterV2Handler>();
-        services.AddHostedService<ChildrenEventHubsDispatcher>();
-        services.AddHostedService<ChildrenReplayCoordinator>();
+        services.AddSingleton<LetterDomainEventSerializer>();
+        services.AddScoped<ILetterEventStore, EfLetterEventStore>();
         services.AddScoped<ChildrenCesReadiness>();
+
+        return services;
+    }
+
+    public static IServiceCollection AddChildrenAnalysis(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.AddSingleton<IValidateOptions<ChildrenAnalysisOptions>, ChildrenAnalysisOptionsValidator>();
+        services.AddOptions<ChildrenAnalysisOptions>()
+            .Bind(configuration.GetSection(ChildrenAnalysisOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<TokenCredential>(_ => new DefaultAzureCredential());
+        if (configuration.GetValue<bool>("Children:Analysis:TestFake"))
+        {
+            services.AddSingleton<ILetterWishAnalyzer, DeterministicTestLetterWishAnalyzer>();
+        }
+        else
+        {
+            services.AddSingleton<ILetterWishAnalyzer, AgentFrameworkLetterWishAnalyzer>();
+        }
+        services.AddSingleton<IIntegrationEventSerializer, ChildrenIntegrationEventSerializer>();
+        services.AddScoped<ILetterAnalysisWorkStore, EfLetterAnalysisWorkStore>();
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<ChildrenAnalysisOptions>>().Value;
+            return new LetterAnalysisRetryPolicy(
+                options.MaxAttemptsPerCycle,
+                options.InitialBackoffSeconds,
+                options.MaximumBackoffSeconds);
+        });
+        services.AddScoped<AnalyzeLetterHandler>();
+        services.AddHostedService<LetterAnalysisProcessor>();
+
+        return services;
+    }
+
+    public static IServiceCollection AddChildrenStreamingAdapter(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.AddSingleton<IValidateOptions<ChildrenStreamingAdapterOptions>, ChildrenStreamingAdapterOptionsValidator>();
+        services.AddOptions<ChildrenStreamingAdapterOptions>()
+            .Bind(configuration.GetSection(ChildrenStreamingAdapterOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<TokenCredential>(_ => new DefaultAzureCredential());
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<ChildrenStreamingAdapterOptions>>().Value;
+            return new EventHubProducerClient(
+                options.TargetNamespace,
+                options.TargetHub,
+                provider.GetRequiredService<TokenCredential>());
+        });
+        services.AddSingleton<IApplicationEventForwarder, EventHubsApplicationEventForwarder>();
+        services.AddHostedService<ChildrenStreamingAdapterService>();
 
         return services;
     }

@@ -21,6 +21,13 @@ jobs:
       CHILDREN_TEST_SQL_PROBE_CONNECTION: ${{ secrets.CHILDREN_TEST_SQL_PROBE_CONNECTION }}
       CHILDREN_TEST_CES_MASTER_KEY_PASSWORD: ${{ secrets.CHILDREN_TEST_CES_MASTER_KEY_PASSWORD }}
       CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING: ${{ secrets.CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING }}
+      CHILDREN_TEST_STREAMING_ADAPTER_ENABLED: ${{ vars.CHILDREN_TEST_STREAMING_ADAPTER_ENABLED }}
+      CHILDREN_TEST_STREAMING_OWNERSHIP_CONFIRMATION: ${{ secrets.CHILDREN_TEST_STREAMING_OWNERSHIP_CONFIRMATION }}
+      CHILDREN_TEST_CES_SOURCE_NAMESPACE: ${{ secrets.CHILDREN_TEST_CES_SOURCE_NAMESPACE }}
+      CHILDREN_TEST_TARGET_EVENTHUB_NAMESPACE: ${{ secrets.CHILDREN_TEST_TARGET_EVENTHUB_NAMESPACE }}
+      CHILDREN_TEST_CES_SOURCE_DATABASE: ${{ secrets.CHILDREN_TEST_CES_SOURCE_DATABASE }}
+      CHILDREN_TEST_STREAMING_CHECKPOINT_CONTAINER_URI: ${{ secrets.CHILDREN_TEST_STREAMING_CHECKPOINT_CONTAINER_URI }}
+      CHILDREN_TEST_TARGET_EVENTHUBS_CONNECTION_STRING: ${{ secrets.CHILDREN_TEST_TARGET_EVENTHUBS_CONNECTION_STRING }}
       AZURE_CLIENT_ID: ${{ vars.CHILDREN_TEST_AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ secrets.CHILDREN_TEST_AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.CHILDREN_TEST_AZURE_SUBSCRIPTION_ID }}
@@ -55,6 +62,24 @@ jobs:
           if ($env:CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION -cne 'I_CONFIRM_THE_CHILDREN_SQL_AND_EVENT_HUB_ARE_DEDICATED_TO_THIS_TEST_RUN') {
             throw 'Azure test resource ownership confirmation is invalid.'
           }
+          if ($env:CHILDREN_TEST_STREAMING_ADAPTER_ENABLED -ieq 'true') {
+            $streamingRequired = @(
+              'CHILDREN_TEST_STREAMING_OWNERSHIP_CONFIRMATION',
+              'CHILDREN_TEST_CES_SOURCE_NAMESPACE',
+              'CHILDREN_TEST_TARGET_EVENTHUB_NAMESPACE',
+              'CHILDREN_TEST_CES_SOURCE_DATABASE',
+              'CHILDREN_TEST_STREAMING_CHECKPOINT_CONTAINER_URI',
+              'CHILDREN_TEST_TARGET_EVENTHUBS_CONNECTION_STRING'
+            )
+            foreach ($name in $streamingRequired) {
+              if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+                throw "Required dedicated streaming test setting '$name' is not configured."
+              }
+            }
+            if ($env:CHILDREN_TEST_STREAMING_OWNERSHIP_CONFIRMATION -cne 'I_CONFIRM_THE_CHILDREN_SOURCE_TARGET_EVENT_HUBS_AND_CHECKPOINT_CONTAINER_ARE_DEDICATED_TO_THIS_TEST_RUN') {
+              throw 'Streaming test resource ownership confirmation is invalid.'
+            }
+          }
 
       - uses: azure/login@v2
         with:
@@ -72,6 +97,9 @@ jobs:
 
       - name: Build solution
         run: dotnet build .\Pirloverflow.SaaS.slnx --no-restore
+
+      - name: Build streaming adapter
+        run: dotnet build .\src\Children\Pirloverflow.SaaS.Children.StreamingAdapter\Pirloverflow.SaaS.Children.StreamingAdapter.csproj --no-restore
 
       - name: Verify formatting
         run: |

@@ -1,20 +1,23 @@
+using System.Diagnostics;
 using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Pirloverflow.SaaS.Children.Application.Diagnostics;
 using Muflone;
 using Muflone.Core;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
+using Pirloverflow.SaaS.Children.Application.Diagnostics;
 using Pirloverflow.SaaS.Children.Contracts;
 using Pirloverflow.SaaS.Children.Domain.Letters;
-using Pirloverflow.SaaS.Children.IntegrationEvents;
 
 namespace Pirloverflow.SaaS.Children.Application.SubmitLetter;
 
 public sealed class SubmitLetterHandler(
-    ISubmissionStore store,
-    ISubmissionEventSerializer serializer,
+    ILetterEventStore store,
     TimeProvider timeProvider,
-    ILogger<SubmitLetterHandler>? logger = null)
+    int seasonYear,
+    ILogger<SubmitLetterHandler>? logger = null,
+    string analysisRevision = "initial")
 {
     public async Task<SubmissionResult> HandleAsync(
         Guid requestId,
@@ -22,115 +25,155 @@ public sealed class SubmitLetterHandler(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var activity = SubmissionDiagnostics.StartSubmission(requestId);
+        using var activity = LetterProcessDiagnostics.Start(LetterProcessStage.Registration, requestId);
 
+        var requestBodyHash = ComputeRequestBodyHash(request);
         var existing = await store.FindByRequestIdAsync(requestId, cancellationToken);
         if (existing is not null)
         {
-            return SubmissionDiagnostics.Complete(activity, Matches(existing, request)
-                ? new SubmissionResult(
-                    SubmissionResultKind.Replay,
-                    requestId,
-                    existing.LetterId,
-                    null,
-                    existing.SubmittedAtUtc)
-                : new SubmissionResult(SubmissionResultKind.Conflict, requestId, null, null, null), logger);
+            return Complete(activity, Matches(existing, requestBodyHash, request)
+                ? Replay(existing)
+                : new SubmissionResult(SubmissionResultKind.Conflict, requestId, null, null, null));
         }
 
-        var errors = Validate(request);
+        var errors = Validate(requestId, request);
         if (errors.Count > 0)
         {
-            return SubmissionDiagnostics.Complete(
+            return Complete(
                 activity,
-                new SubmissionResult(SubmissionResultKind.Invalid, requestId, null, null, null, errors),
-                logger);
+                new SubmissionResult(SubmissionResultKind.Invalid, requestId, null, null, null, errors));
         }
 
         var submittedAtUtc = timeProvider.GetUtcNow();
         var letterValue = Guid.NewGuid();
-        var letterId = new LetterId(letterValue.ToString());
-        var eventId = Guid.NewGuid();
-        var letter = Letter.Submit(
+        var letterId = new LetterId(letterValue.ToString("D"));
+        var childReference = Guid.NewGuid();
+        var letter = Letter.Register(
             letterId,
+            requestId,
+            childReference,
+            seasonYear,
             request.ChildName,
             request.ChildEmail,
             request.Text,
             submittedAtUtc);
-
-        SerializedIntegrationEvent serializedEvent;
-        try
+        if (((IAggregate)letter).GetUncommittedEvents().Cast<object>().Single() is not LetterRegistered)
         {
-            serializedEvent = serializer.Serialize(new ChildrenLetterSubmittedV1(
-                eventId,
-                submittedAtUtc,
+            throw new InvalidOperationException("The letter registration did not produce its domain event.");
+        }
+
+        var outcome = await store.CommitRegistrationAsync(
+            new LetterRegistrationCommit(
+                Guid.NewGuid(),
                 letterValue,
                 requestId,
-                new ChildrenLetterSubmittedData(request.ChildName, request.ChildEmail, request.Text)));
-        }
-        catch (IntegrationEventTooLargeException)
-        {
-            return SubmissionDiagnostics.Complete(
-                activity,
-                new SubmissionResult(SubmissionResultKind.TooLarge, requestId, null, null, null),
-                logger);
-        }
-
-        var outcome = await store.CommitAsync(
-            new SubmissionCommit(
-                requestId,
-                letter.LetterId,
-                eventId,
+                childReference,
+                seasonYear,
                 letter.ChildName,
                 letter.ChildEmail,
                 letter.OriginalText,
-                letter.SubmittedAtUtc,
-                letter.Version,
-                serializedEvent.PayloadUtf8,
-                serializedEvent.TraceParent,
-                serializedEvent.TraceState),
+                submittedAtUtc,
+                Guid.NewGuid(),
+                requestBodyHash,
+                Activity.Current?.Id,
+                Activity.Current?.TraceStateString,
+                analysisRevision),
             cancellationToken);
 
-        if (outcome == SubmissionCommitOutcome.Registered)
+        if (outcome == LetterRegistrationCommitOutcome.Registered)
         {
             ((IAggregate)letter).ClearUncommittedEvents();
+            return Complete(
+                activity,
+                new SubmissionResult(
+                    SubmissionResultKind.Registered,
+                    requestId,
+                    letter.LetterId,
+                    null,
+                    letter.SubmittedAtUtc));
         }
 
-        if (outcome == SubmissionCommitOutcome.Replay)
+        if (outcome is LetterRegistrationCommitOutcome.Replay or LetterRegistrationCommitOutcome.Unknown)
         {
             var winner = await store.FindByRequestIdAsync(requestId, cancellationToken);
-            return SubmissionDiagnostics.Complete(activity, winner is null
-                ? new SubmissionResult(SubmissionResultKind.Unknown, requestId, null, null, null)
-                : new SubmissionResult(
-                    SubmissionResultKind.Replay,
-                    requestId,
-                    winner.LetterId,
-                    null,
-                    winner.SubmittedAtUtc), logger);
+            if (winner is not null)
+            {
+                if (!Matches(winner, requestBodyHash, request))
+                {
+                    return Complete(
+                        activity,
+                        new SubmissionResult(SubmissionResultKind.Conflict, requestId, null, null, null));
+                }
+
+                return Complete(activity, Replay(winner));
+            }
         }
 
-        return SubmissionDiagnostics.Complete(activity, new SubmissionResult(
+        return Complete(activity, new SubmissionResult(
             outcome switch
             {
-                SubmissionCommitOutcome.Registered => SubmissionResultKind.Registered,
-                SubmissionCommitOutcome.Replay => SubmissionResultKind.Replay,
-                SubmissionCommitOutcome.Conflict => SubmissionResultKind.Conflict,
-                SubmissionCommitOutcome.RolledBack => SubmissionResultKind.RolledBack,
+                LetterRegistrationCommitOutcome.Conflict => SubmissionResultKind.Conflict,
+                LetterRegistrationCommitOutcome.RolledBack => SubmissionResultKind.RolledBack,
+                LetterRegistrationCommitOutcome.TooLarge => SubmissionResultKind.TooLarge,
                 _ => SubmissionResultKind.Unknown
             },
             requestId,
-            outcome == SubmissionCommitOutcome.Registered ? letter.LetterId : null,
-            outcome == SubmissionCommitOutcome.Registered ? eventId : null,
-            outcome == SubmissionCommitOutcome.Registered ? submittedAtUtc : null), logger);
+            null,
+            null,
+            null));
     }
 
-    private static bool Matches(StoredSubmission existing, SubmitLetterRequest request) =>
-        string.Equals(existing.ChildName, request.ChildName, StringComparison.Ordinal)
-        && string.Equals(existing.ChildEmail, request.ChildEmail, StringComparison.Ordinal)
-        && string.Equals(existing.OriginalText, request.Text, StringComparison.Ordinal);
+    private SubmissionResult Complete(Activity? activity, SubmissionResult result)
+    {
+        activity?.SetTag("children.submission.outcome", result.Kind.ToString());
+        if (result.LetterId is { } letterId)
+        {
+            activity?.SetTag("children.letter_id", letterId.Value);
+        }
 
-    private static Dictionary<string, string[]> Validate(SubmitLetterRequest request)
+        LetterProcessDiagnostics.RecordOutcome(
+            LetterProcessStage.Registration,
+            result.Kind.ToString().ToLowerInvariant());
+        logger?.LogInformation(
+            "Children letter registration completed with outcome {Outcome}. RequestId {RequestId}; LetterId {LetterId}.",
+            result.Kind,
+            result.RequestId,
+            result.LetterId?.Value);
+        return result;
+    }
+
+    private static SubmissionResult Replay(LetterRegistrationReceipt existing) => new(
+        SubmissionResultKind.Replay,
+        existing.RequestId,
+        new LetterId(existing.LetterId.ToString("D")),
+        null,
+        existing.SubmittedAtUtc);
+
+    private static bool Matches(
+        LetterRegistrationReceipt existing,
+        string requestBodyHash,
+        SubmitLetterRequest request) =>
+        existing.RequestBodyHash is not null
+            ? string.Equals(existing.RequestBodyHash, requestBodyHash, StringComparison.Ordinal)
+            : string.Equals(existing.ChildName, request.ChildName, StringComparison.Ordinal)
+                && string.Equals(existing.ChildEmail, request.ChildEmail, StringComparison.Ordinal)
+                && string.Equals(existing.OriginalText, request.Text, StringComparison.Ordinal);
+
+    private static string ComputeRequestBodyHash(SubmitLetterRequest request)
+    {
+        var payload = JsonSerializer.SerializeToUtf8Bytes(
+            new RequestBody(request.ChildName, request.ChildEmail, request.Text));
+        return Convert.ToHexString(SHA256.HashData(payload));
+    }
+
+    private static Dictionary<string, string[]> Validate(Guid requestId, SubmitLetterRequest request)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (requestId == Guid.Empty)
+        {
+            errors["idempotencyKey"] = ["La chiave di invio non è valida."];
+        }
+
         if (string.IsNullOrWhiteSpace(request.ChildName))
         {
             errors["childName"] = ["Il nome è obbligatorio."];
@@ -153,4 +196,6 @@ public sealed class SubmitLetterHandler(
         !string.IsNullOrWhiteSpace(value)
         && MailAddress.TryCreate(value, out var address)
         && string.Equals(address.Address, value, StringComparison.Ordinal);
+
+    private sealed record RequestBody(string ChildName, string ChildEmail, string Text);
 }

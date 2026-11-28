@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
-using Pirloverflow.SaaS.Children.IntegrationEvents;
+using Pirloverflow.SaaS.Children.Domain.Letters;
 using Pirloverflow.SaaS.Children.WebApi.Endpoints;
 
 namespace Pirloverflow.SaaS.Children.IntegrationTests;
@@ -41,6 +41,80 @@ public sealed class LettersEndpointContractTests
     }
 
     [Fact]
+    public async Task Empty_idempotency_key_returns_bad_request()
+    {
+        await using var server = await StartServerAsync();
+        using var request = CreateSubmission(JsonContent.Create(ValidRequest()), Guid.Empty);
+
+        using var response = await server.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.Equal("validation_failed", problem.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Registered_submission_returns_created_receipt()
+    {
+        await using var server = await StartServerAsync();
+        using var request = CreateSubmission(JsonContent.Create(ValidRequest()));
+
+        using var response = await server.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var receipt = await response.Content.ReadFromJsonAsync<SubmissionReceipt>();
+        Assert.NotNull(receipt);
+        Assert.NotEqual(Guid.Empty, receipt.RequestId);
+        Assert.NotEqual(Guid.Empty, receipt.LetterId);
+        Assert.Equal(TimeSpan.Zero, receipt.SubmittedAt.Offset);
+    }
+
+    [Fact]
+    public async Task Existing_submission_returns_ok_with_original_receipt()
+    {
+        var requestId = Guid.NewGuid();
+        var letterId = Guid.NewGuid();
+        var submittedAt = new DateTimeOffset(2026, 12, 24, 18, 30, 0, TimeSpan.Zero);
+        var existing = new LetterRegistrationReceipt(
+            requestId,
+            letterId,
+            submittedAt,
+            null,
+            "Bambino Test",
+            "bambino@example.invalid",
+            "Una letterina sintetica.");
+        await using var server = await StartServerAsync(existingSubmission: existing);
+        using var request = CreateSubmission(JsonContent.Create(ValidRequest()), requestId);
+
+        using var response = await server.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var receipt = await response.Content.ReadFromJsonAsync<SubmissionReceipt>();
+        Assert.NotNull(receipt);
+        Assert.Equal(requestId, receipt.RequestId);
+        Assert.Equal(letterId, receipt.LetterId);
+        Assert.Equal(submittedAt, receipt.SubmittedAt);
+    }
+
+    [Fact]
+    public async Task Structured_v2_route_returns_gone_without_registration_dependencies()
+    {
+        await using var server = await StartServerAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/children/v2/letters")
+        {
+            Content = JsonContent.Create(new { childName = "Name", childEmail = "name@example.test", text = "Text" })
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+
+        using var response = await server.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Gone, response.StatusCode);
+        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.Equal("structured_submission_retired", problem.RootElement.GetProperty("code").GetString());
+        Assert.Contains("/api/letters", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
     public async Task Unsupported_media_type_returns_problem_details()
     {
         await using var server = await StartServerAsync();
@@ -57,7 +131,7 @@ public sealed class LettersEndpointContractTests
     [Fact]
     public async Task Idempotency_conflict_returns_problem_details()
     {
-        await using var server = await StartServerAsync(commitOutcome: SubmissionCommitOutcome.Conflict);
+        await using var server = await StartServerAsync(commitOutcome: LetterRegistrationCommitOutcome.Conflict);
         using var request = CreateSubmission(JsonContent.Create(ValidRequest()));
 
         using var response = await server.Client.SendAsync(request);
@@ -70,10 +144,10 @@ public sealed class LettersEndpointContractTests
     }
 
     [Theory]
-    [InlineData(SubmissionCommitOutcome.RolledBack, "submission_unavailable")]
-    [InlineData(SubmissionCommitOutcome.Unknown, "submission_outcome_unknown")]
+    [InlineData(LetterRegistrationCommitOutcome.RolledBack, "submission_unavailable")]
+    [InlineData(LetterRegistrationCommitOutcome.Unknown, "submission_outcome_unknown")]
     public async Task Unconfirmed_commit_returns_service_unavailable_problem_details(
-        SubmissionCommitOutcome outcome,
+        LetterRegistrationCommitOutcome outcome,
         string expectedCode)
     {
         await using var server = await StartServerAsync(commitOutcome: outcome);
@@ -85,7 +159,7 @@ public sealed class LettersEndpointContractTests
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
         Assert.Equal(expectedCode, problem.RootElement.GetProperty("code").GetString());
-        Assert.Equal(outcome == SubmissionCommitOutcome.Unknown ? "unknown" : "notRegistered",
+        Assert.Equal(outcome == LetterRegistrationCommitOutcome.Unknown ? "unknown" : "notRegistered",
             problem.RootElement.GetProperty("outcome").GetString());
     }
 
@@ -118,19 +192,41 @@ public sealed class LettersEndpointContractTests
         Assert.Equal("submission_too_large", problem.RootElement.GetProperty("code").GetString());
     }
 
+    [Fact]
+    public async Task Oversized_http_body_returns_payload_too_large()
+    {
+        await using var server = await StartServerAsync();
+        using var request = CreateSubmission(JsonContent.Create(new SubmitLetterRequest
+        {
+            ChildName = "Name",
+            ChildEmail = "name@example.test",
+            Text = new string('x', 128 * 1024)
+        }));
+
+        using var response = await server.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.Equal("submission_too_large", problem.RootElement.GetProperty("code").GetString());
+    }
+
     private static async Task<TestServer> StartServerAsync(
-        SubmissionCommitOutcome commitOutcome = SubmissionCommitOutcome.Registered,
+        LetterRegistrationCommitOutcome commitOutcome = LetterRegistrationCommitOutcome.Registered,
         bool failRead = false,
-        bool serializeTooLarge = false)
+        bool serializeTooLarge = false,
+        LetterRegistrationReceipt? existingSubmission = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddSingleton(new SubmitLetterHandler(
-            new TestSubmissionStore(commitOutcome, failRead),
-            serializeTooLarge ? new TooLargeSerializer() : new TestSerializer(),
-            TimeProvider.System));
+        var store = new TestSubmissionStore(
+            serializeTooLarge ? LetterRegistrationCommitOutcome.TooLarge : commitOutcome,
+            failRead,
+            existingSubmission);
+        builder.Services.AddSingleton<ILetterEventStore>(store);
+        builder.Services.AddSingleton(new SubmitLetterHandler(store, TimeProvider.System, 2026));
         var app = builder.Build();
         app.MapLettersEndpoints();
+        app.MapLettersV2Endpoints();
         await app.StartAsync();
 
         var addresses = app.Services.GetRequiredService<IServer>()
@@ -139,10 +235,10 @@ public sealed class LettersEndpointContractTests
         return new TestServer(app, new HttpClient { BaseAddress = new Uri(address) });
     }
 
-    private static HttpRequestMessage CreateSubmission(HttpContent content)
+    private static HttpRequestMessage CreateSubmission(HttpContent content, Guid? requestId = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/letters") { Content = content };
-        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+        request.Headers.Add("Idempotency-Key", (requestId ?? Guid.NewGuid()).ToString("D"));
         return request;
     }
 
@@ -165,29 +261,25 @@ public sealed class LettersEndpointContractTests
     }
 
     private sealed class TestSubmissionStore(
-        SubmissionCommitOutcome commitOutcome,
-        bool failRead) : ISubmissionStore
+        LetterRegistrationCommitOutcome commitOutcome,
+        bool failRead,
+        LetterRegistrationReceipt? existingSubmission) : ILetterEventStore
     {
-        public Task<StoredSubmission?> FindByRequestIdAsync(Guid requestId, CancellationToken cancellationToken) =>
+        public Task<LetterRegistrationReceipt?> FindByRequestIdAsync(
+            Guid requestId,
+            CancellationToken cancellationToken) =>
             failRead
-                ? Task.FromException<StoredSubmission?>(new InvalidOperationException("Controlled test failure."))
-                : Task.FromResult<StoredSubmission?>(null);
+                ? Task.FromException<LetterRegistrationReceipt?>(new InvalidOperationException("Controlled test failure."))
+                : Task.FromResult(existingSubmission?.RequestId == requestId ? existingSubmission : null);
 
-        public Task<SubmissionCommitOutcome> CommitAsync(
-            SubmissionCommit submission,
+        public Task<IReadOnlyList<StoredLetterDomainEvent>> ReadStreamAsync(
+            Guid letterId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<StoredLetterDomainEvent>>([]);
+
+        public Task<LetterRegistrationCommitOutcome> CommitRegistrationAsync(
+            LetterRegistrationCommit registration,
             CancellationToken cancellationToken) =>
             Task.FromResult(commitOutcome);
-    }
-
-    private sealed class TestSerializer : ISubmissionEventSerializer
-    {
-        public SerializedIntegrationEvent Serialize(ChildrenLetterSubmittedV1 integrationEvent) =>
-            new("{}"u8.ToArray(), null, null);
-    }
-
-    private sealed class TooLargeSerializer : ISubmissionEventSerializer
-    {
-        public SerializedIntegrationEvent Serialize(ChildrenLetterSubmittedV1 integrationEvent) =>
-            throw new IntegrationEventTooLargeException();
     }
 }

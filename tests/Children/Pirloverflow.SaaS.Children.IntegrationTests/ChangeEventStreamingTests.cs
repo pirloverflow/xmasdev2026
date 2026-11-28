@@ -1,15 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
-using Pirloverflow.SaaS.Children.IntegrationEvents;
 using Pirloverflow.SaaS.Children.IntegrationTests.Messaging;
 using Pirloverflow.SaaS.Children.Testing;
 
 namespace Pirloverflow.SaaS.Children.IntegrationTests;
 
 [Collection(AspireFixtureCollection.Name)]
+[Trait("Category", "LiveCes")]
 public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFixture<AspireFixture>
 {
     [Fact]
@@ -23,7 +24,7 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         {
             childName = "Bambino CES",
             childEmail = "ces@example.invalid",
-            text = "Contenuto sintetico con Unicode: pupazzo di neve."
+            text = "Caro Babbo Natale, vorrei un pupazzo di neve."
         };
 
         using var first = await SubmitAsync(api, requestId, request);
@@ -37,10 +38,10 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
             ?? throw new InvalidOperationException("The retry response did not contain a submission receipt.");
         Assert.Equal(firstReceipt, retryReceipt);
 
-        var snapshot = await ReadSnapshotAsync(database, requestId);
+        var snapshot = await WaitForEventAsync(database, requestId);
         Assert.Equal(1, snapshot.RequestCount);
         Assert.Equal(1, snapshot.LetterCount);
-        Assert.Equal(1, snapshot.EventCount);
+        Assert.Equal(1, snapshot.IntegrationEventCount);
         var eventId = Assert.IsType<Guid>(snapshot.EventId);
 
         var received = await ces.ReadNextAsync(TimeSpan.FromMinutes(3));
@@ -48,14 +49,7 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         Assert.Equal(firstReceipt.LetterId, received.LetterId);
         Assert.Equal(requestId, received.RequestId);
         Assert.Equal(firstReceipt.SubmittedAt, received.OccurredAtUtc);
-        Assert.Equal(
-            SerializePayload(
-                eventId,
-                firstReceipt,
-                request.childName,
-                request.childEmail,
-                request.text),
-            received.PayloadJson);
+        AssertV2Payload(received.PayloadJson, eventId, firstReceipt, request.childName, request.childEmail, request.text);
         Assert.Equal(1, ces.DeliveryCount);
         Assert.Equal(1, ces.UniqueEventCount);
         await Assert.ThrowsAsync<TimeoutException>(() => ces.ReadNextAsync(TimeSpan.FromSeconds(3)));
@@ -64,9 +58,9 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
 
     [Theory]
     [InlineData(65537, false)]
-    [InlineData(131072, true)]
+    [InlineData(120000, true)]
     public async Task CES_preserves_large_application_payload_without_truncation(
-        int payloadBytes,
+        int originalTextBytes,
         bool includeUnicodeAndEscaping)
     {
         using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
@@ -75,24 +69,24 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         var requestId = Guid.NewGuid();
         const string childName = "Bambino Payload";
         const string childEmail = "payload@example.invalid";
-        var text = CreateTextWithPayloadSize(payloadBytes, includeUnicodeAndEscaping);
+        var text = CreateTextWithPayloadSize(originalTextBytes, includeUnicodeAndEscaping);
         var request = new { childName, childEmail, text };
 
         using var response = await SubmitAsync(api, requestId, request);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var receipt = await response.Content.ReadFromJsonAsync<SubmissionReceipt>()
             ?? throw new InvalidOperationException("The response did not contain a submission receipt.");
-        var snapshot = await ReadSnapshotAsync(database, requestId);
-        Assert.Equal(1, snapshot.EventCount);
-        Assert.Equal(payloadBytes, snapshot.PayloadBytes);
+        var snapshot = await WaitForEventAsync(database, requestId);
+        Assert.Equal(1, snapshot.IntegrationEventCount);
+        Assert.True(snapshot.PayloadBytes > originalTextBytes);
+        Assert.True(snapshot.PayloadBytes <= 131072);
         var eventId = Assert.IsType<Guid>(snapshot.EventId);
 
         var received = await ces.ReadNextAsync(TimeSpan.FromMinutes(3));
         Assert.Equal(eventId, received.EventId);
-        Assert.Equal(payloadBytes, Encoding.UTF8.GetByteCount(received.PayloadJson));
-        Assert.Equal(
-            SerializePayload(eventId, receipt, childName, childEmail, text),
-            received.PayloadJson);
+        AssertV2Payload(received.PayloadJson, eventId, receipt, childName, childEmail, text);
+        Assert.Equal(originalTextBytes, Encoding.UTF8.GetByteCount(text));
+        Assert.Equal(snapshot.PayloadBytes, Encoding.UTF8.GetByteCount(received.PayloadJson));
     }
 
     [Fact]
@@ -103,7 +97,7 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         await using var ces = await StartProbeAsync();
         var requestId = Guid.NewGuid();
 
-        using (var enabled = await database.PostAsync("/test/fail-event-insert", content: null))
+        using (var enabled = await database.PostAsync("/test/fail-domain-event-insert", content: null))
         {
             Assert.Equal(HttpStatusCode.NoContent, enabled.StatusCode);
         }
@@ -120,14 +114,14 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         }
         finally
         {
-            using var disabled = await database.DeleteAsync("/test/fail-event-insert");
+            using var disabled = await database.DeleteAsync("/test/fail-domain-event-insert");
             Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
         }
 
         var snapshot = await ReadSnapshotAsync(database, requestId);
         Assert.Equal(0, snapshot.RequestCount);
         Assert.Equal(0, snapshot.LetterCount);
-        Assert.Equal(0, snapshot.EventCount);
+        Assert.Equal(0, snapshot.IntegrationEventCount);
         await Assert.ThrowsAsync<TimeoutException>(() => ces.ReadNextAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal(0, ces.DeliveryCount);
     }
@@ -143,44 +137,40 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         return await LetterSubmittedProbe.StartAsync(connectionString);
     }
 
-    private static string CreateTextWithPayloadSize(int payloadBytes, bool includeUnicodeAndEscaping)
+    private static string CreateTextWithPayloadSize(int originalTextBytes, bool includeUnicodeAndEscaping)
     {
-        var serializer = new IntegrationEventSerializer();
+        const string suffix = " Caro Babbo Natale, vorrei un libro.";
         var initialText = includeUnicodeAndEscaping ? "雪🎄\n\"quoted\"\\path" : string.Empty;
-        var template = new ChildrenLetterSubmittedV1(
-            Guid.Empty,
-            DateTimeOffset.UnixEpoch,
-            Guid.Empty,
-            Guid.Empty,
-            new ChildrenLetterSubmittedData("Bambino Payload", "payload@example.invalid", initialText));
-        var currentSize = serializer.Serialize(template).PayloadUtf8.Length;
-        if (payloadBytes < currentSize)
+        var currentSize = Encoding.UTF8.GetByteCount(initialText + suffix);
+        if (originalTextBytes < currentSize)
         {
-            throw new ArgumentOutOfRangeException(nameof(payloadBytes));
+            throw new ArgumentOutOfRangeException(nameof(originalTextBytes));
         }
 
-        var text = initialText + new string('x', payloadBytes - currentSize);
-        var expectedSize = serializer.Serialize(template with
-        {
-            Data = template.Data with { OriginalText = text }
-        }).PayloadUtf8.Length;
-        Assert.Equal(payloadBytes, expectedSize);
-        return text;
+        return initialText + new string('x', originalTextBytes - currentSize) + suffix;
     }
 
-    private static string SerializePayload(
+    private static void AssertV2Payload(
+        string payloadJson,
         Guid eventId,
         SubmissionReceipt receipt,
         string childName,
         string childEmail,
-        string text) =>
-        Encoding.UTF8.GetString(new IntegrationEventSerializer().Serialize(
-            new ChildrenLetterSubmittedV1(
-                eventId,
-                receipt.SubmittedAt,
-                receipt.LetterId,
-                receipt.RequestId,
-                new ChildrenLetterSubmittedData(childName, childEmail, text))).PayloadUtf8.Span);
+        string text)
+    {
+        using var document = JsonDocument.Parse(payloadJson);
+        var root = document.RootElement;
+        var data = root.GetProperty("data");
+        Assert.Equal("children.letter-submitted.v2", root.GetProperty("type").GetString());
+        Assert.Equal(eventId, root.GetProperty("id").GetGuid());
+        Assert.Equal(receipt.SubmittedAt, root.GetProperty("time").GetDateTimeOffset());
+        Assert.Equal(receipt.LetterId, root.GetProperty("correlationid").GetGuid());
+        Assert.Equal(receipt.RequestId, root.GetProperty("causationid").GetGuid());
+        Assert.Equal(childName, data.GetProperty("childName").GetString());
+        Assert.Equal(childEmail, data.GetProperty("childEmail").GetString());
+        Assert.Equal(text, data.GetProperty("originalText").GetString());
+        Assert.NotEmpty(data.GetProperty("wishes").EnumerateArray());
+    }
 
     private static HttpClient CreateLocalClient(Uri endpoint)
     {
@@ -212,10 +202,27 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         await client.GetFromJsonAsync<DatabaseSnapshot>($"/snapshot/{requestId:D}")
         ?? throw new InvalidOperationException("The database probe returned an empty response.");
 
+    private static async Task<DatabaseSnapshot> WaitForEventAsync(HttpClient client, Guid requestId)
+    {
+        var timeoutAt = DateTimeOffset.UtcNow.AddMinutes(3);
+        while (DateTimeOffset.UtcNow < timeoutAt)
+        {
+            var snapshot = await ReadSnapshotAsync(client, requestId);
+            if (snapshot.IntegrationEventCount == 1)
+            {
+                return snapshot;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+
+        throw new TimeoutException("The analysis processor did not persist the expected V2 event.");
+    }
+
     private sealed record DatabaseSnapshot(
         int RequestCount,
         int LetterCount,
-        int EventCount,
+        int IntegrationEventCount,
         Guid? EventId,
         int? PayloadBytes);
 }

@@ -1,13 +1,14 @@
 # Quickstart Validation: Refactor dell'invio delle letterine
 
-Questa guida valida la futura implementazione; non dichiara già funzionanti
-i componenti descritti nel piano. Eseguire da `C:\dev\talks\xmasdev2026`.
+Questa guida distingue i controlli locali dai gate che richiedono risorse
+Azure dedicate. Eseguire da `C:\dev\talks\xmasdev2026`.
 
 ## Prerequisites
 
 - SDK .NET 11.0.100, tool manifest esistente, Aspire CLI 13.6.5.
-- Azure SQL Database e due Event Hubs reali dedicati alla run; CES configurabile,
-  identità SQL Sender sul source hub, adapter Receiver/Sender e checkpoint Blob.
+- Azure SQL Database, source e target Event Hubs dedicati alla run; CES
+  configurabile, identità SQL Sender sul source, adapter Receiver/Sender
+  e checkpoint Blob.
 - SQL runtime, migrations e probe con principal distinti; nessun segreto
   in file versionati o output della shell.
 - Endpoint/deployment Azure OpenAI con structured outputs e permessi
@@ -20,12 +21,26 @@ Riutilizzare le variabili della fixture in
 `CHILDREN_TEST_SQL_RUNTIME_CONNECTION`, `CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION`,
 `CHILDREN_TEST_SQL_PROBE_CONNECTION`, `CHILDREN_TEST_EVENT_HUB_NAMESPACE`,
 `CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING`, tenant/subscription,
-master key e conferma di ownership. Estendere la fixture per il target
-hub/checkpoint adapter e l'opzione AI fake/live, senza stampare valori segreti.
+master key e conferma di ownership. Per il gate bridge impostare inoltre
+`CHILDREN_TEST_STREAMING_ADAPTER_ENABLED=true`,
+`CHILDREN_TEST_STREAMING_OWNERSHIP_CONFIRMATION`,
+`CHILDREN_TEST_CES_SOURCE_NAMESPACE`, `CHILDREN_TEST_TARGET_EVENTHUB_NAMESPACE`,
+`CHILDREN_TEST_CES_SOURCE_DATABASE`,
+`CHILDREN_TEST_STREAMING_CHECKPOINT_CONTAINER_URI` e
+`CHILDREN_TEST_TARGET_EVENTHUBS_CONNECTION_STRING`. Usare la conferma esatta
+richiesta da `AspireCli`; il target probe richiede il consumer group dedicato
+`children-streaming-target-probe`. Non stampare valori segreti.
 
 Configurare gli alias SQL esterni dell'AppHost e
-`Children:Analysis:Endpoint`, `Deployment`, `Revision`, timeout/lease/retry;
-`Children:StreamingAdapter` secondo [contracts](contracts\streaming-adapter.md).
+`CHILDREN_AI_ENDPOINT`, `CHILDREN_AI_DEPLOYMENT` e
+`CHILDREN_ANALYSIS_REVISION` per il provider reale opt-in; in esecuzione
+normale la fixture seleziona l'analyzer sintetico e non chiama Azure OpenAI.
+L'AppHost abilita l'adapter solo con
+`CHILDREN_STREAMING_ADAPTER_ENABLED=true`; il run bridge richiede anche
+`SANTA_USE_LOCAL_TRANSPORTS=false`. Il worker usa `DefaultAzureCredential`,
+senza ricevere connessioni SQL o AI. Le opzioni `Children:StreamingAdapter`
+sono fissate e validate dal codice, secondo
+[contracts](contracts\streaming-adapter.md).
 Il source CES storico usa `children-letter-submitted-v1`; il target del
 consumer usa `children-letters`. Non confonderli con la versione del payload V2.
 
@@ -42,7 +57,6 @@ dotnet build 'src\Children\Pirloverflow.SaaS.Children.StreamingAdapter\Pirloverf
 dotnet test 'tests\Children\Pirloverflow.SaaS.Children.UnitTests\Pirloverflow.SaaS.Children.UnitTests.csproj' --verbosity quiet
 ```
 
-Il nuovo progetto adapter non esiste ancora prima dell'implementazione.
 Non fare upgrade di pacchetti per aggirare API non verificate: compilare
 il percorso Agent Framework tipizzato contro le versioni centralizzate.
 
@@ -59,9 +73,18 @@ dotnet test 'tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\Pirlover
 dotnet test 'tests\Children\Pirloverflow.SaaS.Children.EndToEndTests\Pirloverflow.SaaS.Children.EndToEndTests.csproj' --verbosity quiet
 ```
 
-Se le credenziali live mancano, la verifica CES/provider non è superata:
-riportare il prerequisito mancante, non usare l'emulatore come prova sostitutiva.
-Il modello reale è una prova opt-in distinta dai test deterministici fake.
+Con le sole risorse SQL/CES configurate, eseguire le prove di persistenza e
+wire CES; il gate adapter richiede anche l'opt-in e le risorse target/checkpoint.
+Il modello reale è una prova opt-in distinta dai test deterministici fake:
+
+```powershell
+$env:CHILDREN_RUN_LIVE_AI_ANALYSIS = 'true'
+dotnet test 'tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\Pirloverflow.SaaS.Children.IntegrationTests.csproj' --filter FullyQualifiedName~AgentFrameworkAnalysisTests --verbosity quiet
+```
+
+Se le credenziali o le risorse dedicate mancano, la verifica corrispondente
+non è superata: riportare il prerequisito mancante, non usare l'emulatore
+come prova sostitutiva.
 
 ## Interactive isolated run
 
@@ -70,10 +93,13 @@ Solo dopo aver verificato che configurazione/risorse appartengano alla demo:
 ```powershell
 aspire start --apphost 'C:\dev\talks\xmasdev2026\src\Pirloverflow.SaaS.AppHost\apphost.cs' --isolated --non-interactive
 aspire wait children-webapi --apphost 'C:\dev\talks\xmasdev2026\src\Pirloverflow.SaaS.AppHost\apphost.cs' --timeout 300 --non-interactive
-aspire wait children-streaming-adapter --apphost 'C:\dev\talks\xmasdev2026\src\Pirloverflow.SaaS.AppHost\apphost.cs' --timeout 300 --non-interactive
 aspire wait children-web --apphost 'C:\dev\talks\xmasdev2026\src\Pirloverflow.SaaS.AppHost\apphost.cs' --timeout 300 --non-interactive
 aspire describe --apphost 'C:\dev\talks\xmasdev2026\src\Pirloverflow.SaaS.AppHost\apphost.cs' --format Json --non-interactive
 ```
+
+Eseguire `aspire wait children-streaming-adapter` solo quando l'adapter è
+abilitato esplicitamente e le risorse source/target/checkpoint sono possedute
+dalla run.
 
 Usare l'URL WebApi restituito da describe, non porte fisse:
 

@@ -262,6 +262,10 @@ _pkginfo.txt
 
 # Others
 ClientBin/
+Thumbs.db
+.DS_Store
+*.swp
+.idea/
 ~$*
 *~
 *.dbmdl

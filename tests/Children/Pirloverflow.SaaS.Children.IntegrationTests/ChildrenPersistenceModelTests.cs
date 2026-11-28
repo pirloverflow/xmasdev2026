@@ -22,6 +22,13 @@ public sealed class ChildrenPersistenceModelTests
 
         Assert.Single(createdTables, table => table.Name == "ChildrenLetters");
         Assert.Single(createdTables, table => table.Name == "ChildrenIntegrationEvents");
+        Assert.Single(createdTables, table => table.Name == "ChildrenDomainEvents");
+        Assert.Single(createdTables, table => table.Name == "ChildrenLetterAnalysisJobs");
+        Assert.Single(createdTables, table => table.Name == "ChildrenOutboxAttempts");
+        Assert.Single(createdTables, table => table.Name == "ChildrenOutboxDeliveries");
+        Assert.Single(createdTables, table => table.Name == "ChildrenRegisteredWishes");
+        Assert.Single(createdTables, table => table.Name == "ChildrenReplayItems");
+        Assert.Single(createdTables, table => table.Name == "ChildrenReplayRequests");
         Assert.False(context.Database.HasPendingModelChanges());
     }
 
@@ -54,6 +61,35 @@ public sealed class ChildrenPersistenceModelTests
         Assert.Contains(
             model.GetEntityTypes(),
             entityType => entityType.GetTableName() == "ChildrenOutboxDeliveries");
+
+        var domainEvent = model.FindEntityType(typeof(LetterDomainEventRecord))!;
+        Assert.Equal("dbo", domainEvent.GetSchema());
+        Assert.Equal("ChildrenDomainEvents", domainEvent.GetTableName());
+        Assert.Equal("nvarchar(max)", domainEvent.FindProperty(nameof(LetterDomainEventRecord.PayloadJson))!.GetColumnType());
+        Assert.Contains(domainEvent.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Select(property => property.Name)
+                .SequenceEqual([nameof(LetterDomainEventRecord.LetterId), nameof(LetterDomainEventRecord.StreamVersion)]));
+        Assert.Contains(domainEvent.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Single().Name == nameof(LetterDomainEventRecord.RequestId));
+        Assert.Contains(domainEvent.GetForeignKeys(), foreignKey =>
+            foreignKey.Properties.Single().Name == nameof(LetterDomainEventRecord.LetterId)
+            && foreignKey.PrincipalEntityType.ClrType == typeof(LetterRecord));
+        Assert.Contains(domainEvent.GetForeignKeys(), foreignKey =>
+            foreignKey.Properties.Single().Name == nameof(LetterDomainEventRecord.RequestId)
+            && foreignKey.PrincipalEntityType.ClrType == typeof(SubmissionRequestRecord));
+
+        var analysisJob = model.FindEntityType(typeof(LetterAnalysisJobRecord))!;
+        Assert.Equal("dbo", analysisJob.GetSchema());
+        Assert.Equal("ChildrenLetterAnalysisJobs", analysisJob.GetTableName());
+        Assert.Contains(analysisJob.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Single().Name == nameof(LetterAnalysisJobRecord.LetterId));
+        Assert.Contains(analysisJob.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Single().Name == nameof(LetterAnalysisJobRecord.PlannedIntegrationEventId));
+        Assert.Contains(analysisJob.GetIndexes(), index =>
+            index.Properties.Select(property => property.Name).SequenceEqual([
+                nameof(LetterAnalysisJobRecord.State),
+                nameof(LetterAnalysisJobRecord.NextAttemptAtUtc),
+                nameof(LetterAnalysisJobRecord.LeaseUntilUtc)]));
     }
 
     [Fact]
@@ -78,6 +114,28 @@ public sealed class ChildrenPersistenceModelTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync());
     }
 
+    [Fact]
+    public void Domain_event_records_cannot_be_updated_or_deleted()
+    {
+        using var context = CreateContext();
+        var record = NewDomainEventRecord();
+        context.DomainEvents.Add(record);
+        context.Entry(record).State = EntityState.Modified;
+
+        Assert.Throws<InvalidOperationException>(() => context.SaveChanges());
+    }
+
+    [Fact]
+    public async Task Domain_event_records_cannot_be_updated_or_deleted_asynchronously()
+    {
+        await using var context = CreateContext();
+        var record = NewDomainEventRecord();
+        context.DomainEvents.Add(record);
+        context.Entry(record).State = EntityState.Deleted;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync());
+    }
+
     private static ChildrenDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<ChildrenDbContext>()
@@ -96,5 +154,17 @@ public sealed class ChildrenPersistenceModelTests
         LetterId = Guid.NewGuid(),
         RequestId = Guid.NewGuid(),
         OccurredAtUtc = DateTimeOffset.UtcNow
+    };
+
+    private static LetterDomainEventRecord NewDomainEventRecord() => new()
+    {
+        DomainEventId = Guid.NewGuid(),
+        LetterId = Guid.NewGuid(),
+        RequestId = Guid.NewGuid(),
+        StreamVersion = 1,
+        EventType = "children.letter-registered.v1",
+        SchemaVersion = 1,
+        OccurredAtUtc = DateTimeOffset.UtcNow,
+        PayloadJson = "{}"
     };
 }

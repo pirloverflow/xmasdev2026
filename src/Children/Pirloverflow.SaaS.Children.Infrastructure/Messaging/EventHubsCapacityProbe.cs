@@ -3,7 +3,7 @@ using Azure.Messaging.EventHubs.Producer;
 using Azure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
-using Pirloverflow.SaaS.Children.Application.SubmitLetter;
+using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Infrastructure.Configuration;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure.Messaging;

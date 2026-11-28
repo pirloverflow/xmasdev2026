@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Diagnostics;
+using Microsoft.AspNetCore.Http.Features;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
 
@@ -20,13 +21,27 @@ public static class LettersEndpoints
         CancellationToken cancellationToken)
     {
         var logger = loggerFactory.CreateLogger("ChildrenLetterSubmission");
+        const long maximumRequestBytes = 128 * 1024;
+        if (context.Request.ContentLength is > maximumRequestBytes)
+        {
+            return Problem(context, StatusCodes.Status413PayloadTooLarge,
+                "submission_too_large", "Riduci la dimensione della letterina e riprova.", "notRegistered");
+        }
+
+        var bodySizeFeature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+        {
+            bodySizeFeature.MaxRequestBodySize = maximumRequestBytes;
+        }
+
         if (!context.Request.HasJsonContentType())
         {
             return Problem(context, StatusCodes.Status415UnsupportedMediaType,
                 "unsupported_media_type", "Usa il formato JSON.", "notRegistered");
         }
 
-        if (!Guid.TryParse(context.Request.Headers["Idempotency-Key"], out var requestId))
+        if (!Guid.TryParse(context.Request.Headers["Idempotency-Key"], out var requestId)
+            || requestId == Guid.Empty)
         {
             return Problem(context, StatusCodes.Status400BadRequest,
                 "validation_failed", "La chiave di invio non è valida.", "notRegistered");
@@ -42,6 +57,11 @@ public static class LettersEndpoints
         {
             return Problem(context, StatusCodes.Status400BadRequest,
                 "validation_failed", "La richiesta JSON non è valida.", "notRegistered", requestId);
+        }
+        catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return Problem(context, StatusCodes.Status413PayloadTooLarge,
+                "submission_too_large", "Riduci la dimensione della letterina e riprova.", "notRegistered", requestId);
         }
 
         if (request is null)

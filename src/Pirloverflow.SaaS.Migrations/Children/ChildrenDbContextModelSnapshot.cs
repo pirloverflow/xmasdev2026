@@ -16,7 +16,7 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261117152627_ChildrenRegisteredLettersV2";
+    public override string LastMigrationId => "20261128151408_ChildrenLetterEventStoreAndAnalysisJobs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -207,6 +207,141 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("ChildrenIntegrationEvents", "dbo");
+            });
+
+        modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterAnalysisJobRecord", b =>
+            {
+                b.Property<Guid>("DomainEventId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("AnalysisRevision")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("nvarchar(128)");
+
+                b.Property<int>("AttemptCount")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("CompletedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("DiscardReason")
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.Property<string>("LastErrorCode")
+                    .HasMaxLength(128)
+                    .HasColumnType("nvarchar(128)");
+
+                b.Property<Guid?>("LeaseId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("LetterId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("NextAttemptAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("PlannedIntegrationEventId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("RowVersion")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasMaxLength(24)
+                    .HasColumnType("nvarchar(24)");
+
+                b.HasKey("DomainEventId");
+
+                b.HasIndex("LetterId")
+                    .IsUnique();
+
+                b.HasIndex("PlannedIntegrationEventId")
+                    .IsUnique();
+
+                b.HasIndex("State", "NextAttemptAtUtc", "LeaseUntilUtc");
+
+                b.ToTable("ChildrenLetterAnalysisJobs", "dbo", t =>
+                    {
+                        t.HasCheckConstraint("CK_ChildrenLetterAnalysisJobs_AttemptCount", "[AttemptCount] >= 0");
+
+                        t.HasCheckConstraint("CK_ChildrenLetterAnalysisJobs_DiscardReason", "([State] = 'Discarded' AND [DiscardReason] = 'no_explicit_wishes') OR ([State] <> 'Discarded' AND [DiscardReason] IS NULL)");
+
+                        t.HasCheckConstraint("CK_ChildrenLetterAnalysisJobs_Identifiers", "[DomainEventId] <> '00000000-0000-0000-0000-000000000000' AND [LetterId] <> '00000000-0000-0000-0000-000000000000' AND [PlannedIntegrationEventId] <> '00000000-0000-0000-0000-000000000000'");
+
+                        t.HasCheckConstraint("CK_ChildrenLetterAnalysisJobs_Lease", "([State] = 'Leased' AND [LeaseId] IS NOT NULL AND [LeaseUntilUtc] IS NOT NULL) OR ([State] <> 'Leased' AND [LeaseId] IS NULL AND [LeaseUntilUtc] IS NULL)");
+
+                        t.HasCheckConstraint("CK_ChildrenLetterAnalysisJobs_RetryAt", "([State] = 'RetryWaiting' AND [NextAttemptAtUtc] IS NOT NULL) OR ([State] <> 'RetryWaiting' AND [NextAttemptAtUtc] IS NULL)");
+
+                        t.HasCheckConstraint("CK_ChildrenLetterAnalysisJobs_State", "[State] IN ('Pending', 'Leased', 'RetryWaiting', 'Blocked', 'Completed', 'Discarded')");
+
+                        t.HasCheckConstraint("CK_ChildrenLetterAnalysisJobs_Terminal", "([State] IN ('Completed', 'Discarded') AND [CompletedAtUtc] IS NOT NULL) OR ([State] NOT IN ('Completed', 'Discarded') AND [CompletedAtUtc] IS NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterDomainEventRecord", b =>
+            {
+                b.Property<Guid>("DomainEventId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("EventType")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("nvarchar(128)");
+
+                b.Property<Guid>("LetterId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("OccurredAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("PayloadJson")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<Guid>("RequestId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("SchemaVersion")
+                    .HasColumnType("int");
+
+                b.Property<int>("StreamVersion")
+                    .HasColumnType("int");
+
+                b.Property<string>("TraceParent")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("TraceState")
+                    .HasMaxLength(512)
+                    .HasColumnType("nvarchar(512)");
+
+                b.HasKey("DomainEventId");
+
+                b.HasIndex("RequestId")
+                    .IsUnique();
+
+                b.HasIndex("LetterId", "StreamVersion")
+                    .IsUnique();
+
+                b.ToTable("ChildrenDomainEvents", "dbo", t =>
+                    {
+                        t.HasCheckConstraint("CK_ChildrenDomainEvents_EventType", "[EventType] = 'children.letter-registered.v1'");
+
+                        t.HasCheckConstraint("CK_ChildrenDomainEvents_Identifiers", "[DomainEventId] <> '00000000-0000-0000-0000-000000000000' AND [LetterId] <> '00000000-0000-0000-0000-000000000000' AND [RequestId] <> '00000000-0000-0000-0000-000000000000'");
+
+                        t.HasCheckConstraint("CK_ChildrenDomainEvents_SchemaVersion", "[SchemaVersion] = 1");
+
+                        t.HasCheckConstraint("CK_ChildrenDomainEvents_StreamVersion", "[StreamVersion] > 0");
+                    });
             });
 
         modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterRecord", b =>
@@ -416,6 +551,36 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.IntegrationEventRecord", b =>
+            {
+                b.HasOne("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterRecord", null)
+                    .WithMany()
+                    .HasForeignKey("LetterId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+
+                b.HasOne("Pirloverflow.SaaS.Children.Infrastructure.Persistence.SubmissionRequestRecord", null)
+                    .WithMany()
+                    .HasForeignKey("RequestId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterAnalysisJobRecord", b =>
+            {
+                b.HasOne("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterDomainEventRecord", null)
+                    .WithMany()
+                    .HasForeignKey("DomainEventId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+
+                b.HasOne("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterRecord", null)
+                    .WithMany()
+                    .HasForeignKey("LetterId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterDomainEventRecord", b =>
             {
                 b.HasOne("Pirloverflow.SaaS.Children.Infrastructure.Persistence.LetterRecord", null)
                     .WithMany()

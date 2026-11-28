@@ -1,9 +1,7 @@
-using System.Text;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
 using Pirloverflow.SaaS.Children.Domain.Letters;
-using Pirloverflow.SaaS.Children.IntegrationEvents;
 
 namespace Pirloverflow.SaaS.Children.UnitTests.Application;
 
@@ -13,45 +11,42 @@ public sealed class SubmitLetterTests
         new(2026, 12, 24, 18, 30, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Handle_commits_the_public_event_and_returns_receipt_only_after_success()
+    public async Task Handle_commits_one_domain_registration_and_returns_receipt_only_after_success()
     {
-        var store = new RecordingStore { CommitOutcome = SubmissionCommitOutcome.Registered };
-        var serializer = new RecordingSerializer();
-        var handler = CreateHandler(store, serializer);
+        var store = new RecordingStore { CommitOutcome = LetterRegistrationCommitOutcome.Registered };
+        var handler = CreateHandler(store);
         var requestId = Guid.NewGuid();
 
         var result = await handler.HandleAsync(requestId, ValidRequest(), CancellationToken.None);
 
         Assert.Equal(SubmissionResultKind.Registered, result.Kind);
         Assert.NotNull(result.LetterId);
-        Assert.NotNull(result.EventId);
+        Assert.Null(result.EventId);
         Assert.Equal(SubmittedAt, result.SubmittedAtUtc);
-        var commit = Assert.IsType<SubmissionCommit>(store.Commit);
+        var commit = Assert.IsType<LetterRegistrationCommit>(store.Commit);
         Assert.Equal(requestId, commit.RequestId);
-        Assert.Equal(result.LetterId, commit.LetterId);
-        Assert.Equal(1, commit.AggregateVersion);
+        Assert.Equal(result.LetterId, new LetterId(commit.LetterId.ToString("D")));
+        Assert.NotEqual(Guid.Empty, commit.DomainEventId);
+        Assert.NotEqual(Guid.Empty, commit.ChildReference);
+        Assert.NotEqual(Guid.Empty, commit.PlannedIntegrationEventId);
+        Assert.Equal(2026, commit.SeasonYear);
         Assert.Equal(1, store.CommitCount);
-        Assert.Equal("serialized-event", Encoding.UTF8.GetString(commit.PayloadUtf8.Span));
         Assert.Equal(" Ada 雪 ", commit.ChildName);
         Assert.Equal("  Dear Santa, 雪  ", commit.OriginalText);
-
-        var publicEvent = Assert.IsType<ChildrenLetterSubmittedV1>(serializer.Event);
-        Assert.Equal(requestId, publicEvent.RequestId);
-        Assert.Equal(result.EventId, publicEvent.EventId);
-        Assert.Equal(Guid.Parse(result.LetterId!.Value), publicEvent.LetterId);
-        Assert.Equal("  Dear Santa, 雪  ", publicEvent.Data.OriginalText);
+        Assert.Equal(64, commit.RequestBodyHash.Length);
     }
 
     [Theory]
-    [InlineData(SubmissionCommitOutcome.RolledBack, SubmissionResultKind.RolledBack)]
-    [InlineData(SubmissionCommitOutcome.Unknown, SubmissionResultKind.Unknown)]
-    [InlineData(SubmissionCommitOutcome.Conflict, SubmissionResultKind.Conflict)]
-    public async Task Handle_does_not_return_a_receipt_when_commit_is_not_confirmed(
-        SubmissionCommitOutcome outcome,
+    [InlineData(LetterRegistrationCommitOutcome.RolledBack, SubmissionResultKind.RolledBack)]
+    [InlineData(LetterRegistrationCommitOutcome.Unknown, SubmissionResultKind.Unknown)]
+    [InlineData(LetterRegistrationCommitOutcome.Conflict, SubmissionResultKind.Conflict)]
+    [InlineData(LetterRegistrationCommitOutcome.TooLarge, SubmissionResultKind.TooLarge)]
+    public async Task Handle_does_not_return_a_receipt_when_registration_is_not_confirmed(
+        LetterRegistrationCommitOutcome outcome,
         SubmissionResultKind expectedKind)
     {
         var store = new RecordingStore { CommitOutcome = outcome };
-        var handler = CreateHandler(store, new RecordingSerializer());
+        var handler = CreateHandler(store);
 
         var result = await handler.HandleAsync(Guid.NewGuid(), ValidRequest(), CancellationToken.None);
 
@@ -62,11 +57,10 @@ public sealed class SubmitLetterTests
     }
 
     [Fact]
-    public async Task Handle_returns_validation_errors_without_serializing_or_committing()
+    public async Task Handle_returns_validation_errors_without_committing()
     {
         var store = new RecordingStore();
-        var serializer = new RecordingSerializer();
-        var handler = CreateHandler(store, serializer);
+        var handler = CreateHandler(store);
         var request = new SubmitLetterRequest
         {
             ChildName = " ",
@@ -81,67 +75,68 @@ public sealed class SubmitLetterTests
             new[] { "childEmail", "childName", "text" },
             result.Errors!.Keys.Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(0, store.CommitCount);
-        Assert.Null(serializer.Event);
-    }
-
-    [Fact]
-    public async Task Handle_returns_too_large_when_event_serialization_exceeds_the_limit()
-    {
-        var store = new RecordingStore();
-        var handler = CreateHandler(store, new TooLargeSerializer());
-
-        var result = await handler.HandleAsync(Guid.NewGuid(), ValidRequest(), CancellationToken.None);
-
-        Assert.Equal(SubmissionResultKind.TooLarge, result.Kind);
-        Assert.Equal(0, store.CommitCount);
     }
 
     [Fact]
     public async Task Handle_returns_the_durable_winner_after_a_concurrent_replay()
     {
         var requestId = Guid.NewGuid();
-        var winnerId = new LetterId(Guid.NewGuid().ToString("D"));
-        var winner = new StoredSubmission(
-            requestId,
-            winnerId,
-            " Ada 雪 ",
-            "synthetic@example.test",
-            "  Dear Santa, 雪  ",
-            SubmittedAt.AddMinutes(-1));
+        var winnerId = Guid.NewGuid();
         var store = new RecordingStore
         {
-            CommitOutcome = SubmissionCommitOutcome.Replay,
-            ReadAfterCommit = winner
+            CommitOutcome = LetterRegistrationCommitOutcome.Replay,
+            ConcurrentWinnerLetterId = winnerId,
+            ConcurrentWinnerSubmittedAt = SubmittedAt.AddMinutes(-1)
         };
-        var serializer = new RecordingSerializer();
-        var handler = CreateHandler(store, serializer);
+        var handler = CreateHandler(store);
 
         var result = await handler.HandleAsync(requestId, ValidRequest(), CancellationToken.None);
 
         Assert.Equal(SubmissionResultKind.Replay, result.Kind);
-        Assert.Equal(winnerId, result.LetterId);
-        Assert.Equal(winner.SubmittedAtUtc, result.SubmittedAtUtc);
+        Assert.Equal(new LetterId(winnerId.ToString("D")), result.LetterId);
+        Assert.Equal(SubmittedAt.AddMinutes(-1), result.SubmittedAtUtc);
         Assert.Null(result.EventId);
         Assert.Equal(2, store.FindCount);
     }
 
     [Fact]
-    public async Task Handle_returns_existing_replay_without_creating_a_new_event_or_commit()
+    public async Task Handle_recovers_an_uncertain_commit_by_request_id_and_original_hash()
+    {
+        var requestId = Guid.NewGuid();
+        var winnerId = Guid.NewGuid();
+        var store = new RecordingStore
+        {
+            CommitOutcome = LetterRegistrationCommitOutcome.Unknown,
+            ConcurrentWinnerLetterId = winnerId,
+            ConcurrentWinnerSubmittedAt = SubmittedAt
+        };
+        var handler = CreateHandler(store);
+
+        var result = await handler.HandleAsync(requestId, ValidRequest(), CancellationToken.None);
+
+        Assert.Equal(SubmissionResultKind.Replay, result.Kind);
+        Assert.Equal(new LetterId(winnerId.ToString("D")), result.LetterId);
+        Assert.Equal(SubmittedAt, result.SubmittedAtUtc);
+        Assert.Equal(2, store.FindCount);
+    }
+
+    [Fact]
+    public async Task Handle_returns_existing_replay_without_creating_a_new_registration()
     {
         var requestId = Guid.NewGuid();
         var existingId = new LetterId(Guid.NewGuid().ToString("D"));
         var store = new RecordingStore
         {
-            FirstRead = new StoredSubmission(
+            FirstRead = new LetterRegistrationReceipt(
                 requestId,
-                existingId,
+                Guid.Parse(existingId.Value),
+                SubmittedAt,
+                null,
                 " Ada 雪 ",
                 "synthetic@example.test",
-                "  Dear Santa, 雪  ",
-                SubmittedAt)
+                "  Dear Santa, 雪  ")
         };
-        var serializer = new RecordingSerializer();
-        var handler = CreateHandler(store, serializer);
+        var handler = CreateHandler(store);
 
         var result = await handler.HandleAsync(requestId, ValidRequest(), CancellationToken.None);
 
@@ -149,11 +144,33 @@ public sealed class SubmitLetterTests
         Assert.Equal(existingId, result.LetterId);
         Assert.Equal(SubmittedAt, result.SubmittedAtUtc);
         Assert.Null(store.Commit);
-        Assert.Null(serializer.Event);
     }
 
-    private static SubmitLetterHandler CreateHandler(RecordingStore store, ISubmissionEventSerializer serializer) =>
-        new(store, serializer, new FixedTimeProvider(SubmittedAt));
+    [Fact]
+    public async Task Handle_conflicts_when_an_existing_request_has_different_originals()
+    {
+        var requestId = Guid.NewGuid();
+        var store = new RecordingStore
+        {
+            FirstRead = new LetterRegistrationReceipt(
+                requestId,
+                Guid.NewGuid(),
+                SubmittedAt,
+                null,
+                "Different name",
+                "synthetic@example.test",
+                "Different text")
+        };
+        var handler = CreateHandler(store);
+
+        var result = await handler.HandleAsync(requestId, ValidRequest(), CancellationToken.None);
+
+        Assert.Equal(SubmissionResultKind.Conflict, result.Kind);
+        Assert.Null(store.Commit);
+    }
+
+    private static SubmitLetterHandler CreateHandler(RecordingStore store) =>
+        new(store, new FixedTimeProvider(SubmittedAt), 2026);
 
     private static SubmitLetterRequest ValidRequest() => new()
     {
@@ -162,51 +179,60 @@ public sealed class SubmitLetterTests
         Text = "  Dear Santa, 雪  "
     };
 
-    private sealed class RecordingStore : ISubmissionStore
+    private sealed class RecordingStore : ILetterEventStore
     {
-        public SubmissionCommitOutcome CommitOutcome { get; init; }
+        public LetterRegistrationCommitOutcome CommitOutcome { get; init; }
 
-        public StoredSubmission? FirstRead { get; init; }
+        public LetterRegistrationReceipt? FirstRead { get; init; }
 
-        public StoredSubmission? ReadAfterCommit { get; init; }
+        public Guid? ConcurrentWinnerLetterId { get; init; }
 
-        public SubmissionCommit? Commit { get; private set; }
+        public DateTimeOffset? ConcurrentWinnerSubmittedAt { get; init; }
+
+        public LetterRegistrationCommit? Commit { get; private set; }
 
         public int FindCount { get; private set; }
 
         public int CommitCount { get; private set; }
 
-        public Task<StoredSubmission?> FindByRequestIdAsync(Guid requestId, CancellationToken cancellationToken)
+        public Task<LetterRegistrationReceipt?> FindByRequestIdAsync(
+            Guid requestId,
+            CancellationToken cancellationToken)
         {
             FindCount++;
-            return Task.FromResult(FindCount == 1 ? FirstRead : ReadAfterCommit);
+            if (FindCount == 1)
+            {
+                return Task.FromResult(FirstRead);
+            }
+
+            if (Commit is not null && ConcurrentWinnerLetterId is { } winnerId)
+            {
+                return Task.FromResult<LetterRegistrationReceipt?>(new LetterRegistrationReceipt(
+                    requestId,
+                    winnerId,
+                    ConcurrentWinnerSubmittedAt!.Value,
+                    Commit.RequestBodyHash,
+                    Commit.ChildName,
+                    Commit.ChildEmail,
+                    Commit.OriginalText));
+            }
+
+            return Task.FromResult<LetterRegistrationReceipt?>(null);
         }
 
-        public Task<SubmissionCommitOutcome> CommitAsync(
-            SubmissionCommit submission,
+        public Task<IReadOnlyList<StoredLetterDomainEvent>> ReadStreamAsync(
+            Guid letterId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<StoredLetterDomainEvent>>([]);
+
+        public Task<LetterRegistrationCommitOutcome> CommitRegistrationAsync(
+            LetterRegistrationCommit registration,
             CancellationToken cancellationToken)
         {
             CommitCount++;
-            Commit = submission;
+            Commit = registration;
             return Task.FromResult(CommitOutcome);
         }
-    }
-
-    private sealed class RecordingSerializer : ISubmissionEventSerializer
-    {
-        public ChildrenLetterSubmittedV1? Event { get; private set; }
-
-        public SerializedIntegrationEvent Serialize(ChildrenLetterSubmittedV1 integrationEvent)
-        {
-            Event = integrationEvent;
-            return new SerializedIntegrationEvent("serialized-event"u8.ToArray(), null, null);
-        }
-    }
-
-    private sealed class TooLargeSerializer : ISubmissionEventSerializer
-    {
-        public SerializedIntegrationEvent Serialize(ChildrenLetterSubmittedV1 integrationEvent) =>
-            throw new IntegrationEventTooLargeException();
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
