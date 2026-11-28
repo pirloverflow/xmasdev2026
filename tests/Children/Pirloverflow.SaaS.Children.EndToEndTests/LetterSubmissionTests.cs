@@ -23,9 +23,9 @@ public sealed class LetterSubmissionTests(AspireFixture fixture) : IClassFixture
             IgnoreHTTPSErrors = true
         });
 
-        var navigation = await page.GotoAsync(new Uri(fixture.ChildrenWebUri, "/letterina").AbsoluteUri);
+        var navigation = await page.GotoAsync(new Uri(fixture.ChildrenWebUri, "/").AbsoluteUri);
         Assert.Equal((int)HttpStatusCode.OK, navigation?.Status);
-        Assert.Contains("/letterina", page.Url, StringComparison.Ordinal);
+        Assert.Equal("/", new Uri(page.Url).AbsolutePath);
         await page.GetByText("usa soltanto nomi, email e letterine inventati")
             .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 

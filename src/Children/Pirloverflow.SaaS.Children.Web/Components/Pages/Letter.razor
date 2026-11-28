@@ -1,3 +1,4 @@
+@page "/"
 @page "/letterina"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @using System.ComponentModel.DataAnnotations
@@ -10,56 +11,73 @@
 <PageTitle>Invia la tua letterina</PageTitle>
 
 <main class="letter-page">
-    <h1>La tua letterina</h1>
-    <p class="synthetic-warning">
-        Questa è una dimostrazione: usa soltanto nomi, email e letterine inventati.
-    </p>
+    <div class="letter-card">
+        <header class="letter-header">
+            <p class="holiday-eyebrow">Natale 2026 <span aria-hidden="true">·</span> una demo sicura</p>
+            <h1>La tua letterina</h1>
+            <p>Raccontaci i tuoi desideri: la tua richiesta sarà registrata e analizzata in un secondo momento.</p>
+        </header>
 
-    @if (_confirmed is not null)
-    {
-        <section class="submission-confirmed" role="status" aria-live="polite">
-            <h2>Invio registrato</h2>
-            <p>La tua letterina è stata registrata e sarà analizzata successivamente. Questo non significa che sia stata ammessa, che un regalo sarà prodotto o che arriverà a destinazione.</p>
-            <p>Riferimento: <code>@_confirmed.LetterId</code></p>
-            @if (!string.IsNullOrWhiteSpace(_message))
-            {
-                <p class="submission-error">@_message</p>
-            }
-            <button type="button" @onclick="NewLetterAsync">Nuova letterina</button>
-        </section>
-    }
-    else
-    {
-        <EditForm Model="_form" OnValidSubmit="SubmitAsync">
-            <DataAnnotationsValidator />
-            <Label For="() => _form.ChildName" />
-            <InputText @bind-Value="_form.ChildName" required readonly="@HasPending" />
-            <ValidationMessage For="() => _form.ChildName" />
+        <p class="synthetic-warning" role="note">
+            Per proteggere la tua privacy, usa soltanto nomi, email e letterine inventati.
+        </p>
 
-            <Label For="() => _form.ChildEmail" />
-            <InputText type="email" @bind-Value="_form.ChildEmail" required readonly="@HasPending" />
-            <ValidationMessage For="() => _form.ChildEmail" />
+        @if (_confirmed is not null)
+        {
+            <section class="submission-confirmed" role="status" aria-live="polite">
+                <h2>Invio registrato</h2>
+                <p>La tua letterina è stata registrata e sarà analizzata successivamente. Questo non significa che sia stata ammessa, che un regalo sarà prodotto o che arriverà a destinazione.</p>
+                <p>Riferimento: <code>@_confirmed.LetterId</code></p>
+                @if (!string.IsNullOrWhiteSpace(_message))
+                {
+                    <p class="submission-error">@_message</p>
+                }
+                <button class="btn btn-secondary-holiday" type="button" @onclick="NewLetterAsync">Scrivi una nuova letterina</button>
+            </section>
+        }
+        else
+        {
+            <EditForm class="letter-form" Model="_form" OnValidSubmit="SubmitAsync">
+                <DataAnnotationsValidator />
+                <div class="letter-field">
+                    <Label For="() => _form.ChildName" />
+                    <InputText class="form-control" @bind-Value="_form.ChildName" required readonly="@HasPending" />
+                    <ValidationMessage For="() => _form.ChildName" />
+                </div>
 
-            <Label For="() => _form.Text" />
-            <InputTextArea @bind-Value="_form.Text" required readonly="@HasPending" />
-            <ValidationMessage For="() => _form.Text" />
+                <div class="letter-field">
+                    <Label For="() => _form.ChildEmail" />
+                    <InputText class="form-control" type="email" @bind-Value="_form.ChildEmail" required readonly="@HasPending" />
+                    <ValidationMessage For="() => _form.ChildEmail" />
+                </div>
 
-            @if (_storageUnavailable)
-            {
-                <p class="submission-error" role="alert">
-                    Non è possibile conservare in questa scheda la richiesta da riprendere. L'invio non è stato avviato.
-                </p>
-            }
-            @if (!string.IsNullOrWhiteSpace(_message))
-            {
-                <p class="submission-error" role="alert">@_message</p>
-            }
+                <div class="letter-field">
+                    <Label For="() => _form.Text" />
+                    <InputTextArea class="form-control letter-text" @bind-Value="_form.Text" required readonly="@HasPending" />
+                    <ValidationMessage For="() => _form.Text" />
+                </div>
 
-            <button type="submit" disabled="@(_sending || _storageUnavailable)">
-                @(_sending ? "Invio in corso…" : HasPending ? "Riprendi invio" : "Invia letterina")
-            </button>
-        </EditForm>
-    }
+                @if (_storageUnavailable)
+                {
+                    <p class="submission-error" role="alert">
+                        Non è possibile conservare in questa scheda la richiesta da riprendere. L'invio non è stato avviato.
+                    </p>
+                }
+                @if (!string.IsNullOrWhiteSpace(_message))
+                {
+                    <p class="submission-error" role="alert">@_message</p>
+                }
+
+                <button class="btn btn-holiday" type="submit" disabled="@(_sending || _storageUnavailable)">
+                    @(_sending ? "Invio in corso…" : HasPending ? "Riprendi invio" : "Invia la letterina")
+                </button>
+            </EditForm>
+        }
+
+        <footer class="letter-footer">
+            <span aria-hidden="true">✦</span> Un piccolo gesto, tanta immaginazione <span aria-hidden="true">✦</span>
+        </footer>
+    </div>
 </main>
 
 @code {

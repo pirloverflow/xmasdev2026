@@ -2,6 +2,208 @@ h1:focus {
     outline: none;
 }
 
+body {
+    min-height: 100vh;
+    margin: 0;
+    color: #20372f;
+    background:
+        radial-gradient(circle at 8% 12%, rgba(255, 255, 255, 0.9) 0 2px, transparent 3px),
+        radial-gradient(circle at 92% 20%, rgba(255, 255, 255, 0.78) 0 3px, transparent 4px),
+        radial-gradient(circle at 20% 82%, rgba(255, 255, 255, 0.75) 0 2px, transparent 3px),
+        linear-gradient(145deg, #edf6f1, #e6f0f3 52%, #f6f0e5);
+    background-size: 88px 88px, 124px 124px, 106px 106px, auto;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.letter-page {
+    display: grid;
+    min-height: 100vh;
+    place-items: center;
+    padding: clamp(1rem, 4vw, 3rem);
+}
+
+.letter-card {
+    position: relative;
+    width: min(100%, 46rem);
+    overflow: hidden;
+    padding: clamp(1.5rem, 5vw, 3.25rem);
+    border: 1px solid rgba(32, 75, 58, 0.14);
+    border-radius: 1.5rem;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 1.5rem 4rem rgba(28, 63, 54, 0.16);
+}
+
+.letter-card::before {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 0.55rem;
+    background: linear-gradient(90deg, #1d6448 0 58%, #b43745 58% 84%, #dfb14a 84%);
+    content: "";
+}
+
+.letter-header {
+    margin-bottom: 1.75rem;
+}
+
+.holiday-eyebrow {
+    margin: 0 0 0.7rem;
+    color: #9c3440;
+    font-size: 0.8rem;
+    font-weight: 750;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.letter-header h1 {
+    margin: 0;
+    color: #174b38;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(2.2rem, 7vw, 3.4rem);
+    line-height: 1.1;
+}
+
+.letter-header > p:last-child {
+    max-width: 38rem;
+    margin: 0.9rem 0 0;
+    color: #586a63;
+    font-size: 1.05rem;
+    line-height: 1.65;
+}
+
+.synthetic-warning {
+    margin: 0 0 1.75rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid #ead8a8;
+    border-radius: 0.75rem;
+    background: #fff9e9;
+    color: #654d1a;
+    line-height: 1.5;
+}
+
+.letter-form {
+    display: grid;
+    gap: 1.2rem;
+}
+
+.letter-field {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.letter-field label {
+    color: #2b493d;
+    font-weight: 650;
+}
+
+.letter-field .form-control {
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid #c9d8d0;
+    border-radius: 0.65rem;
+    background: #fff;
+    color: #20372f;
+    font: inherit;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.letter-field .form-control:focus {
+    border-color: #287452;
+    outline: 0;
+    box-shadow: 0 0 0 0.22rem rgba(40, 116, 82, 0.17);
+}
+
+.letter-field .form-control[readonly] {
+    background: #f2f5f2;
+}
+
+.letter-field .letter-text {
+    min-height: 10rem;
+    resize: vertical;
+}
+
+.validation-message,
+.submission-error {
+    color: #a52f3b;
+}
+
+.validation-message {
+    font-size: 0.9rem;
+}
+
+.btn {
+    min-height: 3rem;
+    padding: 0.7rem 1.25rem;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+}
+
+.btn:focus-visible {
+    outline: 3px solid #d5a633;
+    outline-offset: 3px;
+}
+
+.btn:disabled {
+    cursor: wait;
+    opacity: 0.68;
+}
+
+.btn-holiday {
+    justify-self: start;
+    min-width: 13rem;
+    background: #1d6448;
+    box-shadow: 0 0.4rem 1rem rgba(29, 100, 72, 0.18);
+    color: #fff;
+}
+
+.btn-holiday:hover:not(:disabled) {
+    background: #174d38;
+}
+
+.btn-secondary-holiday {
+    background: #f2e7d0;
+    color: #4b3b1a;
+}
+
+.submission-confirmed {
+    padding: 1.4rem;
+    border: 1px solid #bdd8c7;
+    border-radius: 1rem;
+    background: #f1f8f3;
+    line-height: 1.65;
+}
+
+.submission-confirmed h2 {
+    margin-top: 0;
+    color: #174b38;
+    font-family: Georgia, "Times New Roman", serif;
+}
+
+.submission-confirmed code {
+    overflow-wrap: anywhere;
+    color: #174b38;
+}
+
+.letter-footer {
+    margin-top: 2rem;
+    color: #687a72;
+    font-size: 0.85rem;
+    text-align: center;
+}
+
+.letter-footer span {
+    padding: 0 0.3rem;
+    color: #bd8f28;
+}
+
 .valid.modified:not([type=checkbox]) {
     outline: 1px solid #26b050;
 }
@@ -35,4 +237,27 @@ h1:focus {
 
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
+}
+
+@media (max-width: 36rem) {
+    .letter-page {
+        padding: 0.75rem;
+    }
+
+    .letter-card {
+        border-radius: 1rem;
+    }
+
+    .btn-holiday {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+    }
 }
