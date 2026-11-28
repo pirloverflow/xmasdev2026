@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChildrenWishAnalysis",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["wishes"],
+  "properties": {
+    "wishes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["originalText", "originalQuantityText"],
+        "properties": {
+          "originalText": { "type": "string" },
+          "originalQuantityText": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}
