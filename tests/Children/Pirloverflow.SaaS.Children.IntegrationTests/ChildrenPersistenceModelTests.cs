@@ -2,6 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Muflone.Persistence.Sql;
+using Muflone.Persistence.Sql.Models;
 using Pirloverflow.SaaS.Children.Infrastructure;
 using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 
@@ -23,6 +29,8 @@ public sealed class ChildrenPersistenceModelTests
         Assert.Single(createdTables, table => table.Name == "ChildrenLetters");
         Assert.Single(createdTables, table => table.Name == "ChildrenIntegrationEvents");
         Assert.Single(createdTables, table => table.Name == "ChildrenDomainEvents");
+        Assert.Single(createdTables, table => table.Name == "ChildrenEventStore");
+        Assert.Single(createdTables, table => table.Name == "ChildrenEventStorePosition");
         Assert.Single(createdTables, table => table.Name == "ChildrenLetterAnalysisJobs");
         Assert.Single(createdTables, table => table.Name == "ChildrenOutboxAttempts");
         Assert.Single(createdTables, table => table.Name == "ChildrenOutboxDeliveries");
@@ -90,6 +98,71 @@ public sealed class ChildrenPersistenceModelTests
                 nameof(LetterAnalysisJobRecord.State),
                 nameof(LetterAnalysisJobRecord.NextAttemptAtUtc),
                 nameof(LetterAnalysisJobRecord.LeaseUntilUtc)]));
+
+        var eventStore = model.FindEntityType(typeof(EventStore))!;
+        Assert.Equal("dbo", eventStore.GetSchema());
+        Assert.Equal("ChildrenEventStore", eventStore.GetTableName());
+        Assert.Equal("nvarchar(36)", eventStore.FindProperty(nameof(EventStore.MessageId))!.GetColumnType());
+        Assert.Equal("nvarchar(36)", eventStore.FindProperty(nameof(EventStore.AggregateId))!.GetColumnType());
+        Assert.Equal("varbinary(max)", eventStore.FindProperty(nameof(EventStore.Data))!.GetColumnType());
+        Assert.Equal("varbinary(max)", eventStore.FindProperty(nameof(EventStore.Metadata))!.GetColumnType());
+        Assert.Equal(
+            "TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.CommitId'))",
+            eventStore.FindProperty("RegistrationRequestId")!.GetComputedColumnSql());
+        Assert.Equal(
+            "TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.DomainEventId'))",
+            eventStore.FindProperty("DomainEventId")!.GetComputedColumnSql());
+        Assert.Contains(eventStore.GetIndexes(), index =>
+            index.IsUnique
+            && index.Properties.Select(property => property.Name)
+                .SequenceEqual([nameof(EventStore.AggregateName), nameof(EventStore.AggregateId), nameof(EventStore.Version)]));
+        Assert.Contains(eventStore.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Single().Name == "RegistrationRequestId"
+            && index.GetFilter()!.Contains("[Version] = 1", StringComparison.Ordinal));
+        Assert.Contains(eventStore.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Single().Name == "DomainEventId");
+        var eventStoreDesignTime = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(EventStore))!;
+        var logicalIdentifiers = Assert.Single(
+            eventStoreDesignTime.GetCheckConstraints(),
+            constraint => constraint.Name == "CK_ChildrenEventStore_LogicalIdentifiers");
+        Assert.Contains("TRY_CONVERT(uniqueidentifier", logicalIdentifiers.Sql, StringComparison.Ordinal);
+        Assert.Contains("IS NOT NULL", logicalIdentifiers.Sql, StringComparison.Ordinal);
+        Assert.Equal("ChildrenEventStorePosition", model.FindEntityType(typeof(EventStorePosition))!.GetTableName());
+    }
+
+    [Fact]
+    public async Task Package_context_alias_and_factory_share_the_children_model_without_sensitive_logging_or_dispatcher()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:SqlServer"] =
+                    "Server=(local);Database=Children;Trusted_Connection=True;TrustServerCertificate=True"
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddChildrenPersistence(configuration);
+
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var childrenContext = scope.ServiceProvider.GetRequiredService<ChildrenDbContext>();
+        var eventStoreContext = scope.ServiceProvider.GetRequiredService<EventStoreContext>();
+        Assert.Same(childrenContext, eventStoreContext);
+
+        var options = childrenContext.GetService<IDbContextOptions>();
+        var coreOptions = Assert.Single(options.Extensions.OfType<CoreOptionsExtension>());
+        Assert.False(coreOptions.IsSensitiveDataLoggingEnabled);
+
+        var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ChildrenDbContext>>();
+        await using var factoryContext = await factory.CreateDbContextAsync();
+        Assert.IsType<ChildrenDbContext>(factoryContext);
+        Assert.Equal(childrenContext.Model.GetEntityTypes().Select(entity => entity.Name).Order(),
+            factoryContext.Model.GetEntityTypes().Select(entity => entity.Name).Order());
+
+        Assert.DoesNotContain(
+            provider.GetServices<IHostedService>(),
+            service => service.GetType().Name.Contains("EventDispatcher", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -131,6 +204,28 @@ public sealed class ChildrenPersistenceModelTests
         await using var context = CreateContext();
         var record = NewDomainEventRecord();
         context.DomainEvents.Add(record);
+        context.Entry(record).State = EntityState.Deleted;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync());
+    }
+
+    [Fact]
+    public void Event_store_records_cannot_be_updated_or_deleted()
+    {
+        using var context = CreateContext();
+        var record = (EventStore)Activator.CreateInstance(typeof(EventStore), nonPublic: true)!;
+        context.Set<EventStore>().Add(record);
+        context.Entry(record).State = EntityState.Modified;
+
+        Assert.Throws<InvalidOperationException>(() => context.SaveChanges());
+    }
+
+    [Fact]
+    public async Task Event_store_records_cannot_be_updated_or_deleted_asynchronously()
+    {
+        await using var context = CreateContext();
+        var record = (EventStore)Activator.CreateInstance(typeof(EventStore), nonPublic: true)!;
+        context.Set<EventStore>().Add(record);
         context.Entry(record).State = EntityState.Deleted;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync());

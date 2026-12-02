@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Muflone;
+using Muflone.Core;
+using Muflone.Persistence;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Application.Diagnostics;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
@@ -30,7 +33,9 @@ public sealed class SubmissionDiagnosticsTests
         var requestId = Guid.NewGuid();
         var logger = new CapturingLogger<SubmitLetterHandler>();
         var handler = new SubmitLetterHandler(
-            new SuccessfulSubmissionStore(),
+            new SuccessfulSubmissionRepository(),
+            new EmptyRegistrationLookup(),
+            new ReadyRegistrationGate(),
             TimeProvider.System,
             2026,
             logger);
@@ -77,21 +82,50 @@ public sealed class SubmissionDiagnosticsTests
             Messages.Add(formatter(state, exception));
     }
 
-    private sealed class SuccessfulSubmissionStore : ILetterEventStore
+    private sealed class SuccessfulSubmissionRepository : IRepository
+    {
+        public Task<TAggregate?> GetByIdAsync<TAggregate>(
+            IDomainId id,
+            CancellationToken cancellationToken = default)
+            where TAggregate : class, IAggregate =>
+            Task.FromResult<TAggregate?>(null);
+
+        public Task<TAggregate?> GetByIdAsync<TAggregate>(
+            IDomainId id,
+            long version,
+            CancellationToken cancellationToken = default)
+            where TAggregate : class, IAggregate =>
+            Task.FromResult<TAggregate?>(null);
+
+        public Task SaveAsync(
+            IAggregate aggregate,
+            Guid commitId,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task SaveAsync(
+            IAggregate aggregate,
+            Guid commitId,
+            Action<IDictionary<string, object>> updateHeaders,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class EmptyRegistrationLookup : ILetterRegistrationLookup
     {
         public Task<LetterRegistrationReceipt?> FindByRequestIdAsync(
             Guid requestId,
             CancellationToken cancellationToken) =>
             Task.FromResult<LetterRegistrationReceipt?>(null);
+    }
 
-        public Task<IReadOnlyList<StoredLetterDomainEvent>> ReadStreamAsync(
-            Guid letterId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<StoredLetterDomainEvent>>([]);
-
-        public Task<LetterRegistrationCommitOutcome> CommitRegistrationAsync(
-            LetterRegistrationCommit registration,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(LetterRegistrationCommitOutcome.Registered);
+    private sealed class ReadyRegistrationGate : ILetterRegistrationReadiness
+    {
+        public Task<bool> IsReadyAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(true);
     }
 }

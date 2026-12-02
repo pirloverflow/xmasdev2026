@@ -1,10 +1,18 @@
 using Microsoft.EntityFrameworkCore;
+using Muflone.Persistence.Sql;
+using Muflone.Persistence.Sql.Models;
 using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure;
 
-public sealed class ChildrenDbContext(DbContextOptions<ChildrenDbContext> options) : DbContext(options)
+public sealed class ChildrenDbContext : EventStoreContext
 {
+    public ChildrenDbContext(DbContextOptions<ChildrenDbContext> options)
+        : base(new DbContextOptions<EventStoreContext>(
+            options.Extensions.ToDictionary(extension => extension.GetType())))
+    {
+    }
+
     public DbSet<LetterRecord> Letters => Set<LetterRecord>();
 
     public DbSet<RegisteredWishRecord> RegisteredWishes => Set<RegisteredWishRecord>();
@@ -27,8 +35,14 @@ public sealed class ChildrenDbContext(DbContextOptions<ChildrenDbContext> option
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("dbo");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ChildrenDbContext).Assembly);
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        optionsBuilder.EnableSensitiveDataLogging(false);
     }
 
     public override int SaveChanges()
@@ -59,6 +73,14 @@ public sealed class ChildrenDbContext(DbContextOptions<ChildrenDbContext> option
 
     private void EnsureAppendOnlyEvidence()
     {
+        var changedEventStoreRows = ChangeTracker.Entries<EventStore>()
+            .Where(entry => entry.State is EntityState.Modified or EntityState.Deleted)
+            .ToArray();
+        if (changedEventStoreRows.Length > 0)
+        {
+            throw new InvalidOperationException("Event store records are append-only.");
+        }
+
         var changedDomainEvents = ChangeTracker.Entries<LetterDomainEventRecord>()
             .Where(entry => entry.State is EntityState.Modified or EntityState.Deleted)
             .ToArray();

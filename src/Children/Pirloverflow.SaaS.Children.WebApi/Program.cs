@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
+using Muflone.Persistence;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Infrastructure.Configuration;
@@ -18,11 +19,11 @@ builder.Services.AddChildrenAnalysis(builder.Configuration);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddSafeExceptionHandling();
 builder.Services.AddScoped<SubmitLetterHandler>(services => new SubmitLetterHandler(
-    services.GetRequiredService<ILetterEventStore>(),
+    services.GetRequiredService<IRepository>(),
+    services.GetRequiredService<ILetterRegistrationLookup>(),
+    services.GetRequiredService<ILetterRegistrationReadiness>(),
     services.GetRequiredService<TimeProvider>(),
-    services.GetRequiredService<IOptions<ChildrenOptions>>().Value.SeasonYear,
-    analysisRevision: services.GetRequiredService<IOptions<ChildrenAnalysisOptions>>().Value.Revision
-        ?? throw new InvalidOperationException("Children analysis revision is required.")));
+    services.GetRequiredService<IOptions<ChildrenOptions>>().Value.SeasonYear));
 builder.Services.AddHealthChecks()
     .AddCheck<ChildrenDatabaseHealthCheck>("children-database", tags: ["ready"]);
 

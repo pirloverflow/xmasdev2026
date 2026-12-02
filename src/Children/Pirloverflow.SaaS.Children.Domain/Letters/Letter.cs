@@ -198,6 +198,8 @@ public sealed class Letter : AggregateRoot
 
     private void Apply(LetterRegistered @event)
     {
+        _letterId = @event.LetterId;
+        Id = @event.AggregateId;
         RequestId = @event.RequestId;
         ChildReference = @event.ChildReference;
         SeasonYear = @event.SeasonYear;

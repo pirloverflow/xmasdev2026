@@ -20,11 +20,45 @@ Contratti: [interno](contracts\persistence-and-handoff.md) e
 Non servono un secondo DbContext, database, AppHost o worker host.
 L'AI reale resta opt-in; i test deterministici usano il fake esistente.
 
+## Implementation and release gates
+
+`AspireFixture` in `tests\Children\Shared\AspireFixture.cs` valida prima
+`CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION`, subscription/tenant Azure,
+namespace Event Hubs, password master key CES e tre connessioni SQL distinte:
+`CHILDREN_TEST_SQL_RUNTIME_CONNECTION`,
+`CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION` e
+`CHILDREN_TEST_SQL_PROBE_CONNECTION`. Fornisce runtime, migrations e probe
+con principal separati; lo startup isolato dell'AppHost applica la migration
+schema attraverso `children-migrations`. Non sostituire questa pipeline con
+`EnsureCreated`, bootstrap DDL Muflone o una connessione runtime usata per
+migrare.
+
+Il recupero T2 e' ospitato nella WebApi: fa sweep bounded all'avvio e poi
+ogni intervallo idle; non esiste un endpoint o un comando manuale che marchi
+un fatto come consegnato. Il retry HTTP con la stessa chiave legge il fatto
+autorevole e non sostituisce lo sweep.
+
+**Blocco di cutover:** la conversione dei dati storici T035 e il formato
+`LetterHistoryImported` T033-T034 non sono implementati. La migration
+presente crea solo lo schema; non avviare l'AppHost su un database con
+registrazioni legacy e non trattare il piano Data migration gate sottostante
+come una procedura eseguibile o superata. Servono ancora una conversione
+revisionata, test su copia dedicata e verifica live prima di attivare il
+nuovo writer su dati esistenti.
+
 ## Local checks
 
 ```powershell
 dotnet build 'src\Children\Pirloverflow.SaaS.Children.WebApi\Pirloverflow.SaaS.Children.WebApi.csproj' --verbosity quiet
 dotnet test 'tests\Children\Pirloverflow.SaaS.Children.UnitTests\Pirloverflow.SaaS.Children.UnitTests.csproj' --verbosity quiet
+```
+
+I test `ChildrenPersistenceModelTests` verificano modello, migration snapshot,
+alias DI, factory e logging senza aprire una connessione SQL. Questo non prova
+la DDL o i vincoli del server. Per controllare la discovery prima di un gate:
+
+```powershell
+dotnet test 'tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\Pirloverflow.SaaS.Children.IntegrationTests.csproj' --list-tests --verbosity quiet
 ```
 
 Le suite aggiornate devono includere:
@@ -36,7 +70,12 @@ Le suite aggiornate devono includere:
 - handler idempotente, segnale non autorevole e scansione di recupero;
 - assenza di dispatcher globale, logging sensibile e dipendenze EF nel Domain.
 
-Questi controlli non certificano transazioni e vincoli SQL.
+Questi controlli non certificano transazioni e vincoli SQL. Nel checkout
+attuale non sono ancora scoperte le classi dedicate
+`MufloneLetterRepositoryTests`, `LetterRegistrationRecoveryTests` e
+`LetterEventStoreMigrationTests`; gli scenari di invio/recovery presenti in
+`SubmissionPersistenceTests` restano gate SQL e non vengono considerati
+superati senza la fixture dedicata.
 
 ## SQL integration
 
@@ -49,6 +88,23 @@ dotnet test 'tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\Pirlover
 Le prime due classi appartengono alla suite esistente; le altre identificano
 suite da aggiungere in implementazione. Verificare che siano effettivamente
 scoperte, non considerare il solo exit code prova di copertura.
+
+Per una run manuale, dopo aver verificato ownership e configurato gli alias
+dell'AppHost, usare la CLI Aspire isolata. La risorsa `children-migrations`
+applica la migration schema e deve terminare prima che la WebApi diventi
+ready; non avviare questa procedura sul database storico finche' T035 resta
+bloccato.
+
+```powershell
+aspire start --apphost 'C:\dev\talks\xmasdev2026\src\Pirloverflow.SaaS.AppHost\apphost.cs' --isolated --non-interactive --nologo
+aspire wait children-webapi --apphost 'C:\dev\talks\xmasdev2026\src\Pirloverflow.SaaS.AppHost\apphost.cs' --timeout 300 --non-interactive
+aspire describe --apphost 'C:\dev\talks\xmasdev2026\src\Pirloverflow.SaaS.AppHost\apphost.cs' --format Json --non-interactive
+```
+
+Il recupero T2 non richiede un ulteriore comando: osservare `children-webapi`
+e la health check; dopo un errore il servizio riprova al successivo sweep.
+Non cancellare checkpoint o tabelle e non invocare un replay che crei un nuovo
+job per "sbloccare" una registrazione.
 
 | Scenario | Risultato atteso |
 |----------|------------------|

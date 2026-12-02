@@ -94,7 +94,7 @@ public sealed class LetterSubmissionTests(AspireFixture fixture) : IClassFixture
         await page.GetByLabel("Email sintetica").FillAsync("retry@example.invalid");
         await page.GetByLabel("Testo della letterina").FillAsync("Richiesta conservata dopo il refresh.");
 
-        using (var enabled = await probe.PostAsync("/test/fail-domain-event-insert", content: null))
+        using (var enabled = await probe.PostAsync("/test/fail-projection-domain-event-insert", content: null))
         {
             Assert.Equal(HttpStatusCode.NoContent, enabled.StatusCode);
         }
@@ -115,7 +115,7 @@ public sealed class LetterSubmissionTests(AspireFixture fixture) : IClassFixture
         }
         finally
         {
-            using var disabled = await probe.DeleteAsync("/test/fail-domain-event-insert");
+            using var disabled = await probe.DeleteAsync("/test/fail-projection-domain-event-insert");
             Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
         }
 

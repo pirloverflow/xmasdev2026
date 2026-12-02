@@ -55,7 +55,7 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
     }
 
     [Fact]
-    public async Task Failed_domain_event_insert_rolls_back_letter_request_and_job()
+    public async Task Projection_failure_does_not_prevent_durable_confirmation_and_is_recovered()
     {
         using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
         using var probe = CreateLocalClient(fixture.DatabaseProbeUri);
@@ -67,7 +67,7 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
             text = "Questa letterina deve essere annullata."
         };
 
-        using (var enabled = await probe.PostAsync("/test/fail-domain-event-insert", content: null))
+        using (var enabled = await probe.PostAsync("/test/fail-projection-domain-event-insert", content: null))
         {
             Assert.Equal(HttpStatusCode.NoContent, enabled.StatusCode);
         }
@@ -75,21 +75,121 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         try
         {
             using var response = await SubmitAsync(api, requestId, payload);
-            Assert.NotEqual(HttpStatusCode.Created, response.StatusCode);
-            Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var receipt = await response.Content.ReadAsStringAsync();
+
+            var beforeHandoff = await ReadSnapshotAsync(probe, requestId);
+            Assert.Equal(0, beforeHandoff.RequestCount);
+            Assert.Equal(0, beforeHandoff.LetterCount);
+            Assert.Equal(0, beforeHandoff.DomainEventCount);
+            Assert.Equal(0, beforeHandoff.AnalysisJobCount);
+            Assert.Equal(1, beforeHandoff.EventStoreCount);
+
+            using var replay = await SubmitAsync(api, requestId, payload);
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            Assert.Equal(receipt, await replay.Content.ReadAsStringAsync());
+
+            await fixture.RestartAsync();
+            using var restartedApi = CreateLocalClient(fixture.ChildrenWebApiUri);
+            using var restartedReplay = await SubmitAsync(restartedApi, requestId, payload);
+            Assert.Equal(HttpStatusCode.OK, restartedReplay.StatusCode);
+            Assert.Equal(receipt, await restartedReplay.Content.ReadAsStringAsync());
+
+            var afterRestart = await ReadSnapshotAsync(probe, requestId);
+            Assert.Equal(0, afterRestart.RequestCount);
+            Assert.Equal(1, afterRestart.EventStoreCount);
         }
         finally
         {
-            using var disabled = await probe.DeleteAsync("/test/fail-domain-event-insert");
+            using var disabled = await probe.DeleteAsync("/test/fail-projection-domain-event-insert");
+            Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
+        }
+
+        var recovered = await WaitForDiscardedSnapshotAsync(probe, requestId);
+        Assert.Equal(1, recovered.EventStoreCount);
+        Assert.Equal(1, recovered.RequestCount);
+        Assert.Equal(1, recovered.LetterCount);
+        Assert.Equal(1, recovered.DomainEventCount);
+        Assert.Equal(1, recovered.AnalysisJobCount);
+    }
+
+    [Fact]
+    public async Task Failed_authoritative_event_insert_does_not_confirm_or_create_projections()
+    {
+        using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
+        using var probe = CreateLocalClient(fixture.DatabaseProbeUri);
+        var requestId = Guid.NewGuid();
+
+        using (var enabled = await probe.PostAsync("/test/fail-event-store-insert", content: null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, enabled.StatusCode);
+        }
+
+        try
+        {
+            using var response = await SubmitAsync(api, requestId, new
+            {
+                childName = "Bambino Rollback",
+                childEmail = "rollback@example.invalid",
+                text = "Il fatto autorevole deve essere annullato."
+            });
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        }
+        finally
+        {
+            using var disabled = await probe.DeleteAsync("/test/fail-event-store-insert");
             Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
         }
 
         var snapshot = await ReadSnapshotAsync(probe, requestId);
+        Assert.Equal(0, snapshot.EventStoreCount);
         Assert.Equal(0, snapshot.RequestCount);
         Assert.Equal(0, snapshot.LetterCount);
-        Assert.Equal(0, snapshot.IntegrationEventCount);
         Assert.Equal(0, snapshot.DomainEventCount);
         Assert.Equal(0, snapshot.AnalysisJobCount);
+    }
+
+    [Fact]
+    public async Task Position_failure_after_authoritative_commit_confirms_and_replays_the_candidate()
+    {
+        using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
+        using var probe = CreateLocalClient(fixture.DatabaseProbeUri);
+        var requestId = Guid.NewGuid();
+        var payload = new
+        {
+            childName = "Bambino Commit",
+            childEmail = "commit@example.invalid",
+            text = "Il fatto e' durevole anche se fallisce l'avanzamento posizione."
+        };
+
+        using (var enabled = await probe.PostAsync("/test/fail-event-store-position-advance", content: null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, enabled.StatusCode);
+        }
+
+        string receipt;
+        try
+        {
+            using var response = await SubmitAsync(api, requestId, payload);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            receipt = await response.Content.ReadAsStringAsync();
+
+            var snapshot = await ReadSnapshotAsync(probe, requestId);
+            Assert.Equal(1, snapshot.EventStoreCount);
+
+            using var replay = await SubmitAsync(api, requestId, payload);
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            Assert.Equal(receipt, await replay.Content.ReadAsStringAsync());
+        }
+        finally
+        {
+            using var disabled = await probe.DeleteAsync("/test/fail-event-store-position-advance");
+            Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
+        }
+
+        var recovered = await WaitForDiscardedSnapshotAsync(probe, requestId);
+        Assert.Equal(1, recovered.EventStoreCount);
+        Assert.Equal(1, recovered.AnalysisJobCount);
     }
 
     [Fact]
@@ -123,7 +223,49 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
             Assert.Equal(0, snapshot.IntegrationEventCount);
             Assert.Equal(1, snapshot.DomainEventCount);
             Assert.Equal(1, snapshot.AnalysisJobCount);
+            Assert.Equal(1, snapshot.EventStoreCount);
             Assert.Equal("Discarded", snapshot.AnalysisState);
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_different_bodies_with_one_request_key_keep_only_the_winning_registration()
+    {
+        using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
+        using var probe = CreateLocalClient(fixture.DatabaseProbeUri);
+        var requestId = Guid.NewGuid();
+        var firstPayload = new
+        {
+            childName = "Bambino Vincitore A",
+            childEmail = "winner-a@example.invalid",
+            text = "Prima richiesta concorrente."
+        };
+        var secondPayload = new
+        {
+            childName = "Bambino Vincitore B",
+            childEmail = "winner-b@example.invalid",
+            text = "Seconda richiesta concorrente."
+        };
+
+        var responses = await Task.WhenAll(
+            SubmitAsync(api, requestId, firstPayload),
+            SubmitAsync(api, requestId, secondPayload));
+        try
+        {
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+
+            var snapshot = await ReadSnapshotAsync(probe, requestId);
+            Assert.Equal(1, snapshot.EventStoreCount);
+            Assert.Equal(1, snapshot.RequestCount);
+            Assert.Equal(1, snapshot.LetterCount);
         }
         finally
         {
@@ -205,6 +347,7 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         Assert.Equal(0, snapshot.IntegrationEventCount);
         Assert.Equal(1, snapshot.DomainEventCount);
         Assert.Equal(1, snapshot.AnalysisJobCount);
+        Assert.Equal(1, snapshot.EventStoreCount);
         Assert.Equal(letterId, snapshot.LetterId);
         Assert.Equal(payload.ChildName, snapshot.ChildName);
         Assert.Equal(payload.ChildEmail, snapshot.ChildEmail);
@@ -220,6 +363,8 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         Assert.Contains("dbo.ChildrenSubmissionRequests", snapshot.TableSchemas);
         Assert.Contains("dbo.ChildrenIntegrationEvents", snapshot.TableSchemas);
         Assert.Contains("dbo.ChildrenDomainEvents", snapshot.TableSchemas);
+        Assert.Contains("dbo.ChildrenEventStore", snapshot.TableSchemas);
+        Assert.Contains("dbo.ChildrenEventStorePosition", snapshot.TableSchemas);
         Assert.Contains("dbo.ChildrenLetterAnalysisJobs", snapshot.TableSchemas);
         Assert.Contains("dbo.ChildrenOutboxDeliveries", snapshot.TableSchemas);
         Assert.Contains("dbo.ChildrenEfMigrationsHistory", snapshot.TableSchemas);
@@ -281,6 +426,7 @@ public sealed class SubmissionPersistenceTests(AspireFixture fixture) : IClassFi
         int IntegrationEventCount,
         int DomainEventCount,
         int AnalysisJobCount,
+        int EventStoreCount,
         Guid? LetterId,
         string? ChildName,
         string? ChildEmail,

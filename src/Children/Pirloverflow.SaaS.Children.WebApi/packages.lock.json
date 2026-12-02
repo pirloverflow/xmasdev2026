@@ -432,11 +432,6 @@
         "resolved": "4.0.1",
         "contentHash": "jegBasNndmG21G3BmT51suFDCIz/sLN81j+IxmkZ4iWoaDi8LygeHiyNnYbXz5OQh9nCRJFIx1+PJrlYi1Gc9Q=="
       },
-      "Newtonsoft.Json": {
-        "type": "Transitive",
-        "resolved": "13.0.4",
-        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
-      },
       "OpenAI": {
         "type": "Transitive",
         "resolved": "2.14.0",
@@ -614,6 +609,8 @@
           "Microsoft.Agents.AI.OpenAI": "[1.28.0, )",
           "Microsoft.EntityFrameworkCore.SqlServer": "[11.0.0, )",
           "Muflone": "[10.2.2, )",
+          "Muflone.Persistence.Sql": "[10.3.2, )",
+          "Newtonsoft.Json": "[13.0.4, )",
           "Pirloverflow.SaaS.Children.Application": "[1.0.0, )",
           "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )",
           "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )"
@@ -790,6 +787,26 @@
           "Newtonsoft.Json": "13.0.4",
           "OpenTelemetry.Api": "1.15.3"
         }
+      },
+      "Muflone.Persistence.Sql": {
+        "type": "CentralTransitive",
+        "requested": "[10.3.2, )",
+        "resolved": "10.3.2",
+        "contentHash": "mV7IanP/Z/DEmwOed4l168aRCH+a4AOlUzRpI+8tZeXjAGzJX3LmLaF8ffuH8i5aE9V8G4qfdAxckGqncXNvUA==",
+        "dependencies": {
+          "Azure.Messaging.EventHubs": "5.12.2",
+          "Azure.Messaging.EventHubs.Processor": "5.12.2",
+          "Azure.Storage.Blobs": "12.30.1",
+          "Microsoft.EntityFrameworkCore": "10.0.14",
+          "Microsoft.EntityFrameworkCore.SqlServer": "10.0.14",
+          "Muflone": "10.2.2"
+        }
+      },
+      "Newtonsoft.Json": {
+        "type": "CentralTransitive",
+        "requested": "[13.0.4, )",
+        "resolved": "13.0.4",
+        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
       },
       "OpenTelemetry.Exporter.OpenTelemetryProtocol": {
         "type": "CentralTransitive",

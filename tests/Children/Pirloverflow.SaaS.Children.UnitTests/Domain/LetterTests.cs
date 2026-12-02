@@ -59,6 +59,10 @@ public sealed class LetterTests
         Assert.Equal(1, letter.Version);
         var registered = Assert.IsType<LetterRegistered>(
             Assert.Single(((IAggregate)letter).GetUncommittedEvents().Cast<object>()));
+        Assert.NotEqual(Guid.Empty, registered.MessageId);
+        Assert.Equal(letter.LetterId, registered.AggregateId);
+        Assert.Equal(requestId, registered.Headers.CorrelationId);
+        Assert.Equal(1, registered.Version);
         Assert.Equal(requestId, registered.RequestId);
         Assert.Equal(childReference, registered.ChildReference);
         Assert.Equal(text, registered.OriginalText);
@@ -82,6 +86,7 @@ public sealed class LetterTests
         var letter = Letter.Rehydrate([registered]);
 
         Assert.Equal(registered.LetterId, letter.LetterId);
+        Assert.Equal(registered.LetterId, letter.Id);
         Assert.Equal(registered.RequestId, letter.RequestId);
         Assert.Equal(registered.ChildReference, letter.ChildReference);
         Assert.Equal(registered.SeasonYear, letter.SeasonYear);

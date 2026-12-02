@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Domain.Letters;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure.Serialization;
@@ -11,32 +12,15 @@ public sealed class LetterDomainEventSerializer
     public const int RegisteredSchemaVersion = 1;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
-    };
-
     public SerializedLetterDomainEvent Serialize(LetterRegistered registered)
     {
         ArgumentNullException.ThrowIfNull(registered);
         Validate(registered);
 
-        var payload = new LetterRegisteredPayload(
-            registered.RequestId,
-            registered.ChildReference,
-            registered.LetterId.Value,
-            registered.SeasonYear,
-            registered.ChildName,
-            registered.ChildEmail,
-            registered.OriginalText,
-            registered.SubmittedAtUtc,
-            registered.StreamVersion);
-
         return new SerializedLetterDomainEvent(
             RegisteredEventType,
             RegisteredSchemaVersion,
-            StrictUtf8.GetBytes(JsonSerializer.Serialize(payload, JsonOptions)));
+            LetterRegistrationPayload.Serialize(registered));
     }
 
     public LetterRegistered Deserialize(
@@ -51,7 +35,7 @@ public sealed class LetterDomainEventSerializer
         }
 
         var json = StrictUtf8.GetString(payloadUtf8.Span);
-        var payload = JsonSerializer.Deserialize<LetterRegisteredPayload>(json, JsonOptions)
+        var payload = LetterRegistrationPayload.Deserialize(json)
             ?? throw new JsonException("The domain event payload is empty.");
         var letterId = Guid.Parse(payload.LetterId);
         var registered = new LetterRegistered(
@@ -72,17 +56,6 @@ public sealed class LetterDomainEventSerializer
     {
         _ = Letter.Rehydrate([registered]);
     }
-
-    private sealed record LetterRegisteredPayload(
-        Guid RequestId,
-        Guid ChildReference,
-        string LetterId,
-        int SeasonYear,
-        string ChildName,
-        string ChildEmail,
-        string OriginalText,
-        DateTimeOffset SubmittedAtUtc,
-        int StreamVersion);
 }
 
 public sealed record SerializedLetterDomainEvent(

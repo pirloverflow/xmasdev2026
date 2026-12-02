@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Muflone.Persistence.Sql.Models;
 using Pirloverflow.SaaS.Children.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -36,6 +37,10 @@ app.MapGet(
             ? 0
             : await context.LetterAnalysisJobs.AsNoTracking()
                 .CountAsync(item => item.LetterId == request.LetterId, cancellationToken);
+        var eventStoreCount = await context.Set<EventStore>().AsNoTracking()
+            .CountAsync(
+                item => EF.Property<Guid?>(item, "RegistrationRequestId") == requestId,
+                cancellationToken);
         var domainEvent = request is null
             ? null
             : await context.DomainEvents.AsNoTracking()
@@ -59,6 +64,8 @@ app.MapGet(
                 N'ChildrenSubmissionRequests',
                 N'ChildrenIntegrationEvents',
                 N'ChildrenDomainEvents',
+                N'ChildrenEventStore',
+                N'ChildrenEventStorePosition',
                 N'ChildrenLetterAnalysisJobs',
                 N'ChildrenEfMigrationsHistory')
             ORDER BY TABLE_NAME
@@ -82,6 +89,7 @@ app.MapGet(
             integrationEventCount = integrationEvent is null ? 0 : 1,
             domainEventCount,
             analysisJobCount,
+            eventStoreCount,
             letterId = letter?.LetterId,
             childName = letter?.ChildName,
             childEmail = letter?.ChildEmail,
@@ -101,7 +109,7 @@ app.MapGet(
         });
     });
 app.MapPost(
-    "/test/fail-domain-event-insert",
+    "/test/fail-projection-domain-event-insert",
     async (IDbContextFactory<ChildrenDbContext> contextFactory, CancellationToken cancellationToken) =>
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
@@ -119,12 +127,68 @@ app.MapPost(
         return Results.NoContent();
     });
 app.MapDelete(
-    "/test/fail-domain-event-insert",
+    "/test/fail-projection-domain-event-insert",
     async (IDbContextFactory<ChildrenDbContext> contextFactory, CancellationToken cancellationToken) =>
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         await context.Database.ExecuteSqlRawAsync(
             "DROP TRIGGER IF EXISTS [dbo].[ChildrenTestFailDomainEventInsert];",
+            cancellationToken);
+        return Results.NoContent();
+    });
+app.MapPost(
+    "/test/fail-event-store-insert",
+    async (IDbContextFactory<ChildrenDbContext> contextFactory, CancellationToken cancellationToken) =>
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            CREATE OR ALTER TRIGGER [dbo].[ChildrenTestFailEventStoreInsert]
+            ON [dbo].[ChildrenEventStore]
+            AFTER INSERT
+            AS
+            BEGIN
+                THROW 51001, 'Controlled integration-test rollback.', 1;
+            END
+            """,
+            cancellationToken);
+        return Results.NoContent();
+    });
+app.MapDelete(
+    "/test/fail-event-store-insert",
+    async (IDbContextFactory<ChildrenDbContext> contextFactory, CancellationToken cancellationToken) =>
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        await context.Database.ExecuteSqlRawAsync(
+            "DROP TRIGGER IF EXISTS [dbo].[ChildrenTestFailEventStoreInsert];",
+            cancellationToken);
+        return Results.NoContent();
+    });
+app.MapPost(
+    "/test/fail-event-store-position-advance",
+    async (IDbContextFactory<ChildrenDbContext> contextFactory, CancellationToken cancellationToken) =>
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            CREATE OR ALTER TRIGGER [dbo].[ChildrenTestFailEventStorePositionAdvance]
+            ON [dbo].[ChildrenEventStorePosition]
+            AFTER INSERT, UPDATE
+            AS
+            BEGIN
+                THROW 51002, 'Controlled integration-test position failure.', 1;
+            END
+            """,
+            cancellationToken);
+        return Results.NoContent();
+    });
+app.MapDelete(
+    "/test/fail-event-store-position-advance",
+    async (IDbContextFactory<ChildrenDbContext> contextFactory, CancellationToken cancellationToken) =>
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        await context.Database.ExecuteSqlRawAsync(
+            "DROP TRIGGER IF EXISTS [dbo].[ChildrenTestFailEventStorePositionAdvance];",
             cancellationToken);
         return Results.NoContent();
     });

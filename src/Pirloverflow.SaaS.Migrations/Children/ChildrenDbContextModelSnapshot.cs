@@ -16,7 +16,7 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261128151408_ChildrenLetterEventStoreAndAnalysisJobs";
+    public override string LastMigrationId => "20261202070034_ChildrenMufloneEventStore";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,105 @@ partial class ChildrenDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("Muflone.Persistence.Sql.Models.EventStore", b =>
+            {
+                b.Property<string>("MessageId")
+                    .HasMaxLength(36)
+                    .HasColumnType("nvarchar(36)");
+
+                b.Property<string>("AggregateId")
+                    .IsRequired()
+                    .HasMaxLength(36)
+                    .HasColumnType("nvarchar(36)");
+
+                b.Property<string>("AggregateName")
+                    .IsRequired()
+                    .HasMaxLength(250)
+                    .HasColumnType("nvarchar(250)");
+
+                b.Property<string>("AggregateType")
+                    .IsRequired()
+                    .HasMaxLength(250)
+                    .HasColumnType("nvarchar(250)");
+
+                var commitPosition = b.Property<long>("CommitPosition")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(commitPosition);
+
+                b.Property<byte[]>("Data")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<Guid?>("DomainEventId")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("uniqueidentifier")
+                    .HasComputedColumnSql("TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.DomainEventId'))", true);
+
+                b.Property<string>("EventType")
+                    .IsRequired()
+                    .HasMaxLength(250)
+                    .HasColumnType("nvarchar(250)");
+
+                b.Property<byte[]>("Metadata")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<Guid?>("RegistrationRequestId")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("uniqueidentifier")
+                    .HasComputedColumnSql("TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.CommitId'))", true);
+
+                b.Property<int>("Version")
+                    .HasColumnType("int");
+
+                b.HasKey("MessageId");
+
+                b.HasIndex("CommitPosition")
+                    .HasDatabaseName("IX_ChildrenEventStore_CommitPosition");
+
+                b.HasIndex("DomainEventId")
+                    .IsUnique()
+                    .HasDatabaseName("UX_ChildrenEventStore_DomainEventId")
+                    .HasFilter("[AggregateName] = N'letter'");
+
+                b.HasIndex("RegistrationRequestId")
+                    .IsUnique()
+                    .HasDatabaseName("UX_ChildrenEventStore_RegistrationRequestId")
+                    .HasFilter("[AggregateName] = N'letter' AND [Version] = 1");
+
+                b.HasIndex("AggregateName", "AggregateId", "Version")
+                    .IsUnique()
+                    .HasDatabaseName("UX_ChildrenEventStore_AggregateVersion");
+
+                b.ToTable("ChildrenEventStore", "dbo", t =>
+                    {
+                        t.HasCheckConstraint("CK_ChildrenEventStore_LogicalIdentifiers", "[AggregateName] <> N'letter' OR (JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.DomainEventId') IS NOT NULL AND TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.DomainEventId')) IS NOT NULL AND TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.DomainEventId')) <> '00000000-0000-0000-0000-000000000000' AND ([Version] <> 1 OR (JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.CommitId') IS NOT NULL AND TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.CommitId')) IS NOT NULL AND TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.CommitId')) <> '00000000-0000-0000-0000-000000000000')))");
+
+                        t.HasCheckConstraint("CK_ChildrenEventStore_Version", "[Version] > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Muflone.Persistence.Sql.Models.EventStorePosition", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<long>("CommitPosition")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("PreparePosition")
+                    .HasColumnType("bigint");
+
+                b.HasKey("Id");
+
+                b.ToTable("ChildrenEventStorePosition", "dbo");
+            });
 
         modelBuilder.Entity("Pirloverflow.SaaS.Children.Infrastructure.Persistence.ChildrenOutboxAttemptRecord", b =>
             {

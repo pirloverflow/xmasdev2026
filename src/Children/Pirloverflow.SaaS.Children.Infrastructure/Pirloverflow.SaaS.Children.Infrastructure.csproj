@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="Muflone" />
+    <PackageReference Include="Muflone.Persistence.Sql" />
+    <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

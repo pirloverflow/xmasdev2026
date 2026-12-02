@@ -5,13 +5,19 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Muflone;
+using Muflone.Persistence;
+using Muflone.Persistence.Sql;
+using Muflone.Persistence.Sql.Persistence;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Application.AnalyzeLetter;
+using Pirloverflow.SaaS.Children.Application.RegisterLetter;
 using Pirloverflow.SaaS.Children.Infrastructure.Analysis;
 using Pirloverflow.SaaS.Children.Infrastructure.Configuration;
 using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 using Pirloverflow.SaaS.Children.Infrastructure.Serialization;
 using Pirloverflow.SaaS.Children.Infrastructure.Messaging.Ces;
+using Pirloverflow.SaaS.Children.Infrastructure.Messaging;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure;
 
@@ -33,8 +39,21 @@ public static class InfrastructureHelper
             options.UseSqlServer(connectionString, sql => sql
                 .MigrationsHistoryTable("ChildrenEfMigrationsHistory", "dbo")
                 .MigrationsAssembly("Pirloverflow.SaaS.Migrations")));
+        services.AddScoped<EventStoreContext>(provider =>
+            provider.GetRequiredService<ChildrenDbContext>());
+        services.AddSingleton<ChildrenDomainEventBus>();
+        services.AddSingleton<IEventBus>(provider =>
+            provider.GetRequiredService<ChildrenDomainEventBus>());
+        services.AddScoped<EventStoreRepository>();
+        services.AddScoped<MufloneLetterEventReader>();
+        services.AddScoped<IRepository, MufloneLetterRepository>();
+        services.AddScoped<ILetterRegistrationLookup, EfLetterRegistrationLookup>();
+        services.AddScoped<ILetterRegistrationReadiness, EfLetterRegistrationReadiness>();
+        services.AddScoped<ILetterRegistrationProjection, EfLetterRegistrationProjection>();
+        services.AddScoped<LetterRegisteredHandler>();
+        services.AddSingleton<LetterRegistrationRecoveryHealth>();
+        services.AddHostedService<LetterRegistrationRecoveryService>();
         services.AddSingleton<LetterDomainEventSerializer>();
-        services.AddScoped<ILetterEventStore, EfLetterEventStore>();
         services.AddScoped<ChildrenCesReadiness>();
 
         return services;

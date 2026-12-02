@@ -97,7 +97,7 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         await using var ces = await StartProbeAsync();
         var requestId = Guid.NewGuid();
 
-        using (var enabled = await database.PostAsync("/test/fail-domain-event-insert", content: null))
+        using (var enabled = await database.PostAsync("/test/fail-projection-domain-event-insert", content: null))
         {
             Assert.Equal(HttpStatusCode.NoContent, enabled.StatusCode);
         }
@@ -114,7 +114,7 @@ public sealed class ChangeEventStreamingTests(AspireFixture fixture) : IClassFix
         }
         finally
         {
-            using var disabled = await database.DeleteAsync("/test/fail-domain-event-insert");
+            using var disabled = await database.DeleteAsync("/test/fail-projection-domain-event-insert");
             Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
         }
 

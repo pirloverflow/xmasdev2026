@@ -23,6 +23,10 @@ public sealed class ChildrenAnalysisOptions
     public int MaximumBackoffSeconds { get; set; } = 60;
 
     public int IdleDelaySeconds { get; set; } = 1;
+
+    public int RegistrationRecoveryBatchSize { get; set; } = 64;
+
+    public int RegistrationRecoveryIdleDelaySeconds { get; set; } = 1;
 }
 
 public sealed class ChildrenAnalysisOptionsValidator : IValidateOptions<ChildrenAnalysisOptions>
@@ -72,6 +76,16 @@ public sealed class ChildrenAnalysisOptionsValidator : IValidateOptions<Children
         if (options.IdleDelaySeconds != 1)
         {
             failures.Add("Children:Analysis:IdleDelaySeconds must be 1.");
+        }
+
+        if (options.RegistrationRecoveryBatchSize <= 0)
+        {
+            failures.Add("Children:Analysis:RegistrationRecoveryBatchSize must be positive.");
+        }
+
+        if (options.RegistrationRecoveryIdleDelaySeconds <= 0)
+        {
+            failures.Add("Children:Analysis:RegistrationRecoveryIdleDelaySeconds must be positive.");
         }
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);

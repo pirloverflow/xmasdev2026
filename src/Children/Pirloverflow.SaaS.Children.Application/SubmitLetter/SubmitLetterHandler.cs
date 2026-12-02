@@ -1,10 +1,8 @@
 using System.Diagnostics;
 using System.Net.Mail;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Muflone;
-using Muflone.Core;
+using Muflone.Persistence;
 using Pirloverflow.SaaS.Children.Application.Abstractions;
 using Pirloverflow.SaaS.Children.Application.Diagnostics;
 using Pirloverflow.SaaS.Children.Contracts;
@@ -13,12 +11,15 @@ using Pirloverflow.SaaS.Children.Domain.Letters;
 namespace Pirloverflow.SaaS.Children.Application.SubmitLetter;
 
 public sealed class SubmitLetterHandler(
-    ILetterEventStore store,
+    IRepository repository,
+    ILetterRegistrationLookup lookup,
+    ILetterRegistrationReadiness readiness,
     TimeProvider timeProvider,
     int seasonYear,
-    ILogger<SubmitLetterHandler>? logger = null,
-    string analysisRevision = "initial")
+    ILogger<SubmitLetterHandler>? logger = null)
 {
+    private const int MaximumDomainPayloadBytes = 128 * 1024;
+
     public async Task<SubmissionResult> HandleAsync(
         Guid requestId,
         SubmitLetterRequest request,
@@ -27,8 +28,19 @@ public sealed class SubmitLetterHandler(
         ArgumentNullException.ThrowIfNull(request);
         using var activity = LetterProcessDiagnostics.Start(LetterProcessStage.Registration, requestId);
 
-        var requestBodyHash = ComputeRequestBodyHash(request);
-        var existing = await store.FindByRequestIdAsync(requestId, cancellationToken);
+        var requestBodyHash = LetterRequestBodyHash.Compute(
+            request.ChildName,
+            request.ChildEmail,
+            request.Text);
+        var errors = Validate(requestId, request);
+        if (requestId == Guid.Empty)
+        {
+            return Complete(
+                activity,
+                new SubmissionResult(SubmissionResultKind.Invalid, requestId, null, null, null, errors));
+        }
+
+        var existing = await lookup.FindByRequestIdAsync(requestId, cancellationToken);
         if (existing is not null)
         {
             return Complete(activity, Matches(existing, requestBodyHash, request)
@@ -36,7 +48,6 @@ public sealed class SubmitLetterHandler(
                 : new SubmissionResult(SubmissionResultKind.Conflict, requestId, null, null, null));
         }
 
-        var errors = Validate(requestId, request);
         if (errors.Count > 0)
         {
             return Complete(
@@ -57,32 +68,27 @@ public sealed class SubmitLetterHandler(
             request.ChildEmail,
             request.Text,
             submittedAtUtc);
-        if (((IAggregate)letter).GetUncommittedEvents().Cast<object>().Single() is not LetterRegistered)
+        var registered = ((IAggregate)letter).GetUncommittedEvents()
+            .Cast<object>()
+            .Single() as LetterRegistered
+            ?? throw new InvalidOperationException("The letter registration did not produce its domain event.");
+        if (LetterRegistrationPayload.Serialize(registered).Length > MaximumDomainPayloadBytes)
         {
-            throw new InvalidOperationException("The letter registration did not produce its domain event.");
+            return Complete(
+                activity,
+                new SubmissionResult(SubmissionResultKind.TooLarge, requestId, null, null, null));
         }
 
-        var outcome = await store.CommitRegistrationAsync(
-            new LetterRegistrationCommit(
-                Guid.NewGuid(),
-                letterValue,
-                requestId,
-                childReference,
-                seasonYear,
-                letter.ChildName,
-                letter.ChildEmail,
-                letter.OriginalText,
-                submittedAtUtc,
-                Guid.NewGuid(),
-                requestBodyHash,
-                Activity.Current?.Id,
-                Activity.Current?.TraceStateString,
-                analysisRevision),
-            cancellationToken);
-
-        if (outcome == LetterRegistrationCommitOutcome.Registered)
+        if (!await readiness.IsReadyAsync(cancellationToken))
         {
-            ((IAggregate)letter).ClearUncommittedEvents();
+            return Complete(
+                activity,
+                new SubmissionResult(SubmissionResultKind.RolledBack, requestId, null, null, null));
+        }
+
+        try
+        {
+            await repository.SaveAsync((IAggregate)letter, requestId, cancellationToken);
             return Complete(
                 activity,
                 new SubmissionResult(
@@ -92,10 +98,20 @@ public sealed class SubmitLetterHandler(
                     null,
                     letter.SubmittedAtUtc));
         }
-
-        if (outcome is LetterRegistrationCommitOutcome.Replay or LetterRegistrationCommitOutcome.Unknown)
+        catch (LetterRegistrationPersistenceException exception)
         {
-            var winner = await store.FindByRequestIdAsync(requestId, cancellationToken);
+            var failure = exception.Failure;
+            LetterRegistrationReceipt? winner;
+            try
+            {
+                winner = await lookup.FindByRequestIdAsync(requestId, cancellationToken);
+            }
+            catch (LetterRegistrationLookupException)
+            {
+                winner = null;
+                failure = LetterRegistrationWriteFailure.Unknown;
+            }
+
             if (winner is not null)
             {
                 if (!Matches(winner, requestBodyHash, request))
@@ -105,22 +121,29 @@ public sealed class SubmitLetterHandler(
                         new SubmissionResult(SubmissionResultKind.Conflict, requestId, null, null, null));
                 }
 
+                if (winner.LetterId == letterValue && winner.DomainEventId == registered.MessageId)
+                {
+                    return Complete(
+                        activity,
+                        new SubmissionResult(
+                            SubmissionResultKind.Registered,
+                            requestId,
+                            letter.LetterId,
+                            null,
+                            letter.SubmittedAtUtc));
+                }
+
                 return Complete(activity, Replay(winner));
             }
+
+            var failureKind = failure == LetterRegistrationWriteFailure.RollbackCandidate
+                ? SubmissionResultKind.RolledBack
+                : SubmissionResultKind.Unknown;
+            return Complete(
+                activity,
+                new SubmissionResult(failureKind, requestId, null, null, null));
         }
 
-        return Complete(activity, new SubmissionResult(
-            outcome switch
-            {
-                LetterRegistrationCommitOutcome.Conflict => SubmissionResultKind.Conflict,
-                LetterRegistrationCommitOutcome.RolledBack => SubmissionResultKind.RolledBack,
-                LetterRegistrationCommitOutcome.TooLarge => SubmissionResultKind.TooLarge,
-                _ => SubmissionResultKind.Unknown
-            },
-            requestId,
-            null,
-            null,
-            null));
     }
 
     private SubmissionResult Complete(Activity? activity, SubmissionResult result)
@@ -159,13 +182,6 @@ public sealed class SubmitLetterHandler(
                 && string.Equals(existing.ChildEmail, request.ChildEmail, StringComparison.Ordinal)
                 && string.Equals(existing.OriginalText, request.Text, StringComparison.Ordinal);
 
-    private static string ComputeRequestBodyHash(SubmitLetterRequest request)
-    {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(
-            new RequestBody(request.ChildName, request.ChildEmail, request.Text));
-        return Convert.ToHexString(SHA256.HashData(payload));
-    }
-
     private static Dictionary<string, string[]> Validate(Guid requestId, SubmitLetterRequest request)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
@@ -196,6 +212,4 @@ public sealed class SubmitLetterHandler(
         !string.IsNullOrWhiteSpace(value)
         && MailAddress.TryCreate(value, out var address)
         && string.Equals(address.Address, value, StringComparison.Ordinal);
-
-    private sealed record RequestBody(string ChildName, string ChildEmail, string Text);
 }

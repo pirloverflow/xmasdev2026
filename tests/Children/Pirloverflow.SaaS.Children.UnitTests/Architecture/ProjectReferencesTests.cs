@@ -66,7 +66,9 @@ public sealed class ProjectReferencesTests
         var contextDeclarations = Directory.EnumerateFiles(childrenSource, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
-            .SelectMany(path => Regex.Matches(File.ReadAllText(path), @"\bclass\s+(\w+)[^{;]*:\s*DbContext\b")
+            .SelectMany(path => Regex.Matches(
+                    File.ReadAllText(path),
+                    @"\bclass\s+(\w+)[^{;]*:\s*(?:DbContext|EventStoreContext)\b")
                 .Select(match => (Path: path, Type: match.Groups[1].Value)))
             .ToArray();
 
@@ -153,7 +155,6 @@ public sealed class ProjectReferencesTests
             "MySql",
             "Oracle",
             "MongoDB",
-            "EventStore"
         };
         foreach (var provider in forbiddenProviders)
         {
@@ -162,6 +163,11 @@ public sealed class ProjectReferencesTests
 
         Assert.DoesNotContain("EventStore", File.ReadAllText(ProjectPath("Migrations")), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Pirloverflow.SaaS.Migrations", File.ReadAllText(ProjectPath("Children.Infrastructure")), StringComparison.OrdinalIgnoreCase);
+
+        var infrastructureProject = LoadProject(ProjectPath("Children.Infrastructure"));
+        Assert.Contains(infrastructureProject.Descendants(), element =>
+            element.Name.LocalName == "PackageReference"
+            && (string?)element.Attribute("Include") == "Muflone.Persistence.Sql");
 
         var migrationsDirectory = Path.Combine(Root, "src", "Pirloverflow.SaaS.Migrations");
         foreach (var migrationFile in Directory.EnumerateFiles(migrationsDirectory, "*.cs", SearchOption.AllDirectories)
