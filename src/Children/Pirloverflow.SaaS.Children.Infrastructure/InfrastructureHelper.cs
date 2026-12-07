@@ -42,13 +42,8 @@ public static class InfrastructureHelper
         var eventHubParameters = eventHub.Get<EventHubParameters>()
             ?? throw new InvalidOperationException("Muflone:EventHub configuration is required.");
         services.AddSingleton(eventHubParameters);
-        services.AddSingleton<ChildrenDomainEventBus>();
-        services.AddSingleton<IEventBus>(provider =>
-            provider.GetRequiredService<ChildrenDomainEventBus>());
         services.AddSingleton<ILetterEventSizeValidator, LetterEventSizeValidator>();
         services.AddDomainEventHandler<LetterRegisteredAnalysisHandler>();
-        services.AddScoped<IDomainEventHandlerAsync<LetterRegistered>>(provider =>
-            provider.GetRequiredService<LetterRegisteredAnalysisHandler>());
         services.AddScoped<ILetterWishAnalyzer>(_ =>
         {
             var settings = configuration.GetSection("Children:Analysis");
@@ -68,17 +63,12 @@ public static class InfrastructureHelper
         services.AddScoped<IAnalyzedLetterPublisher>(provider =>
         {
             var transport = provider.GetService<Muflone.Persistence.IServiceBus>();
-            if (transport is not Muflone.Transport.Azure.ServiceBus eventBus)
-            {
-                throw new InvalidOperationException("The Muflone Azure event transport is required.");
-            }
-            return new ServiceBusAnalyzedLetterPublisher(eventBus, 200 * 1024);
+            return transport is not ServiceBus eventBus 
+                ? throw new InvalidOperationException("The Muflone Azure event transport is required.") 
+                : new ServiceBusAnalyzedLetterPublisher(eventBus, 200 * 1024);
         });
         services.AddEventstoreSqlPersistence(configuration, ensureSchema: true);
-        var dispatcher = services.Single(descriptor =>
-            descriptor.ServiceType == typeof(IHostedService)
-            && descriptor.ImplementationType == typeof(EventDispatcherHostedService));
-        services.Remove(dispatcher);
+
         return services;
     }
 
@@ -106,11 +96,6 @@ public static class InfrastructureHelper
             section["ConnectionString"]!,
             string.Empty,
             section["ClientId"]!));
-
-        var eventBus = services.Last(descriptor =>
-            descriptor.ServiceType == typeof(IEventBus)
-            && descriptor.ImplementationType == typeof(Muflone.Transport.Azure.ServiceBus));
-        services.Remove(eventBus);
         return services;
     }
 

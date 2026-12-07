@@ -136,7 +136,6 @@ public sealed class ChildrenPersistenceModelTests
         var eventStoreContext = scope.ServiceProvider.GetRequiredService<EventStoreContext>();
         Assert.IsType<EventStoreContext>(eventStoreContext);
         Assert.IsType<EventStoreRepository>(scope.ServiceProvider.GetRequiredService<IRepository>());
-        Assert.IsType<ChildrenDomainEventBus>(scope.ServiceProvider.GetRequiredService<Muflone.IEventBus>());
         Assert.Equal("children-domain-events",
             scope.ServiceProvider.GetRequiredService<EventHubParameters>().EventHubName);
 
@@ -270,11 +269,9 @@ public sealed class ChildrenPersistenceModelTests
         });
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IEventBus, ChildrenDomainEventBus>();
         services.AddChildrenAzureTransport(configuration);
 
         await using var provider = services.BuildServiceProvider();
-        Assert.IsType<ChildrenDomainEventBus>(provider.GetRequiredService<IEventBus>());
         Assert.Single(provider.GetServices<IEventBus>());
         Assert.IsType<Muflone.Transport.Azure.ServiceBus>(provider.GetRequiredService<Muflone.Persistence.IServiceBus>());
         Assert.Equal("children-test", provider.GetRequiredService<AzureServiceBusConfiguration>().ClientId);
@@ -294,7 +291,6 @@ public sealed class ChildrenPersistenceModelTests
 
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
-        Assert.IsType<ChildrenDomainEventBus>(scope.ServiceProvider.GetRequiredService<IEventBus>());
         Assert.IsType<ServiceBusAnalyzedLetterPublisher>(
             scope.ServiceProvider.GetRequiredService<IAnalyzedLetterPublisher>());
     }
