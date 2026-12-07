@@ -15,4 +15,4 @@ and client ID on the existing event topic.
 - Valid selection registers one Muflone transport and the existing typed handler.
 - Missing, blank, or disabled settings prevent startup and identify the invalid key without exposing values. No legacy receiver takes over.
 - `EventHubs` (the default) and `ServiceBus` retain their current settings and receivers without requiring a Muflone connection or client ID. An enabled Muflone flag on either legacy route remains invalid.
-- AppHost mappings and startup gating are unchanged. This contract describes the effective WebApi settings, not additional AppHost parameters.
+- Aspire AppHost starts `santaclaus-webapi` automatically for every run. Selecting a transport controls which receiver it configures, not whether the WebApi starts. This contract describes the effective WebApi settings, not additional AppHost parameters.

@@ -25,11 +25,10 @@ SDK receiver or change Children publication.
   `santaclaus` but can be overridden with
   `SantaClaus:Muflone:ServiceBus:ClientId`.
 
-The AppHost always lists `santaclaus-webapi` in the dashboard. It starts
-automatically only when `MufloneServiceBus` is selected; otherwise it stays
-stopped until started manually. Before starting it, configure the usual
-SantaClaus settings (identity, AI, and transport) for the WebApi process.
-Example non-secret selectors for automatic startup:
+The AppHost starts `santaclaus-webapi` automatically alongside Children,
+regardless of the selected intake transport. Configure the usual SantaClaus
+settings (identity, AI, SQL, and the selected transport) before running. To
+select Muflone intake, set these non-secret selectors:
 
 ```powershell
 $env:SantaClaus__Intake__Transport = 'MufloneServiceBus'

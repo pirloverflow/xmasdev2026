@@ -14,6 +14,11 @@ Expect one transport registration on the selected Muflone path, none on the
 legacy paths, and connection-free coverage of the invalid configuration
 cases in the [startup contract](./contracts/intake-startup.md).
 
+The Aspire AppHost starts `santaclaus-webapi` automatically with its other
+resources. Configure SantaClaus identity, AI, SQL, and the desired intake
+transport before running it; selecting Muflone controls the intake route, not
+whether the WebApi starts.
+
 ## Isolated live acceptance
 
 Use a dedicated Service Bus namespace, separate protected publisher and

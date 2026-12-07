@@ -85,10 +85,6 @@ if (string.Equals(builder.Configuration["SantaClaus:Intake:Transport"], "Muflone
         santaClausWebApi.WithEnvironment("Muflone__ServiceBus__ConnectionString", santaClausServiceBus);
     }
 }
-else
-{
-    santaClausWebApi.WithExplicitStart();
-}
 
 builder.Build().Run();
 

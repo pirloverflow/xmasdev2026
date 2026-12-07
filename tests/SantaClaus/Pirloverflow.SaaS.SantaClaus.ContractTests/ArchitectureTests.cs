@@ -110,10 +110,12 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
-    public void AppHost_keeps_children_as_default_and_adds_muflone_santaclaus_only_when_selected()
+    public void AppHost_starts_santaclaus_webapi_automatically()
     {
         var appHost = File.ReadAllText(Path.Combine(Root, "src", "Pirloverflow.SaaS.AppHost", "apphost.cs"));
         Assert.Equal(3, Regex.Matches(appHost, "AddCSharpApp\\(").Count);
+        Assert.Contains("var santaClausWebApi = builder.AddCSharpApp(", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain(".WithExplicitStart()", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain(".AddDatabase(", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain(".AsExisting(", appHost, StringComparison.Ordinal);
         Assert.Contains("builder.AddConnectionString(\"SqlServer\")", appHost, StringComparison.Ordinal);
