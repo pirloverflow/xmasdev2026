@@ -33,6 +33,24 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
+    public void Azure_transport_package_is_owned_by_santaclaus_infrastructure()
+    {
+        var infrastructurePackages = LoadProject(ProjectPath("SantaClaus.Infrastructure"))
+            .Descendants()
+            .Where(element => element.Name.LocalName == "PackageReference")
+            .Select(element => (string?)element.Attribute("Include"))
+            .OfType<string>();
+        var webApiPackages = LoadProject(ProjectPath("SantaClaus.WebApi"))
+            .Descendants()
+            .Where(element => element.Name.LocalName == "PackageReference")
+            .Select(element => (string?)element.Attribute("Include"))
+            .OfType<string>();
+
+        Assert.Contains("Muflone.Transport.Azure", infrastructurePackages);
+        Assert.DoesNotContain("Muflone.Transport.Azure", webApiPackages);
+    }
+
+    [Fact]
     public void Domain_contracts_and_module_implementations_do_not_cross_boundaries()
     {
         var domain = LoadProject(ProjectPath("SantaClaus.Domain"));
