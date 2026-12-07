@@ -4,11 +4,13 @@
     <ProjectReference Include="..\Pirloverflow.SaaS.Children.Application\Pirloverflow.SaaS.Children.Application.csproj" />
     <ProjectReference Include="..\Pirloverflow.SaaS.Children.Domain\Pirloverflow.SaaS.Children.Domain.csproj" />
     <ProjectReference Include="..\..\Contracts\Pirloverflow.SaaS.Children.IntegrationEvents\Pirloverflow.SaaS.Children.IntegrationEvents.csproj" />
+    <ProjectReference Include="..\..\Contracts\Pirloverflow.SaaS.Children.MufloneIntegrationEvents\Pirloverflow.SaaS.Children.MufloneIntegrationEvents.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Muflone" />
     <PackageReference Include="Muflone.Persistence.Sql" />
+    <PackageReference Include="Muflone.Transport.Azure" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -17,7 +19,6 @@
     <PackageReference Include="Azure.AI.OpenAI" />
     <PackageReference Include="Azure.Messaging.EventHubs" />
     <PackageReference Include="Azure.Messaging.EventHubs.Processor" />
-    <PackageReference Include="Azure.Messaging.ServiceBus" />
     <PackageReference Include="Azure.Storage.Blobs" />
     <PackageReference Include="Microsoft.Agents.AI.OpenAI" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />

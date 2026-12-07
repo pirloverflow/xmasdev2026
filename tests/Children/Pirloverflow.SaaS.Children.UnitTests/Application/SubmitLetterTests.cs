@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
 using Pirloverflow.SaaS.Children.Domain.Letters;
+using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 
 namespace Pirloverflow.SaaS.Children.UnitTests.Application;
 
@@ -22,7 +23,7 @@ public sealed class SubmitLetterTests
             Text = " Dear Santa "
         };
         var repository = new RecordingRepository();
-        var commandHandler = new RegisterLetterHandler(repository, NullLoggerFactory.Instance);
+        var commandHandler = new RegisterLetterHandler(repository, NullLoggerFactory.Instance, new LetterEventSizeValidator());
         var handler = new SubmitLetterHandler(commandHandler, new FixedTimeProvider(submittedAt));
 
         var result = await handler.HandleAsync(requestId, request, CancellationToken.None);

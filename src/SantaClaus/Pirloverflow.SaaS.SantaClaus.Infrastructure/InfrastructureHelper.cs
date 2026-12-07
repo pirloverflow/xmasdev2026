@@ -37,9 +37,19 @@ public static class InfrastructureHelper
         services.AddSingleton<ChildrenCloudEventReader>();
         services.AddScoped<IIntakeStore, LetterCaseStore>();
         services.AddScoped<ReceiveLetterHandler>();
-        services.AddSingleton<ChildrenLetterReceiver>();
-        services.AddSingleton<IHostedService>(serviceProvider =>
-            serviceProvider.GetRequiredService<ChildrenLetterReceiver>());
+        if (configuration["SantaClaus:Intake:Transport"] == "ServiceBus")
+        {
+            services.AddSingleton<ChildrenServiceBusHandler>();
+            services.AddSingleton<ChildrenServiceBusReceiver>();
+            services.AddSingleton<IChildrenIntakeStatus>(provider => provider.GetRequiredService<ChildrenServiceBusReceiver>());
+            services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<ChildrenServiceBusReceiver>());
+        }
+        else
+        {
+            services.AddSingleton<ChildrenLetterReceiver>();
+            services.AddSingleton<IChildrenIntakeStatus>(provider => provider.GetRequiredService<ChildrenLetterReceiver>());
+            services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<ChildrenLetterReceiver>());
+        }
 
         return services;
     }

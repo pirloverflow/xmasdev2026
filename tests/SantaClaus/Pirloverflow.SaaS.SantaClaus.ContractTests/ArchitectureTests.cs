@@ -19,7 +19,7 @@ public sealed class ArchitectureTests
             ["SantaClaus.Application"] = ["SantaClaus.Domain", "SantaClaus.IntegrationEvents"],
             ["SantaClaus.Infrastructure"] = ["SantaClaus.Application", "SantaClaus.Domain", "Children.IntegrationEvents", "SantaClaus.IntegrationEvents"],
             ["SantaClaus.IntegrationEvents"] = [],
-            ["Children.Infrastructure"] = ["Children.Application", "Children.Domain", "Children.IntegrationEvents"],
+            ["Children.Infrastructure"] = ["Children.Application", "Children.Domain", "Children.IntegrationEvents", "Children.MufloneIntegrationEvents"],
             ["Migrations"] = ["Children.Infrastructure", "SantaClaus.Infrastructure"],
             ["ServiceDefaults"] = []
         };
@@ -92,14 +92,15 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
-    public void AppHost_keeps_the_four_hosts_and_a_single_application_database()
+    public void AppHost_uses_external_sql_and_keeps_migrations_scoped_to_santaclaus()
     {
         var appHost = File.ReadAllText(Path.Combine(Root, "src", "Pirloverflow.SaaS.AppHost", "apphost.cs"));
-        Assert.Equal(4, Regex.Matches(appHost, "AddCSharpApp\\(").Count);
-        Assert.Single(Regex.Matches(appHost, "\\.AddDatabase\\(").Cast<Match>());
-        Assert.Contains(".AsExisting(existingSqlServerName, existingSqlServerResourceGroup)", appHost, StringComparison.Ordinal);
+        Assert.Equal(5, Regex.Matches(appHost, "AddCSharpApp\\(").Count);
+        Assert.DoesNotContain(".AddDatabase(", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain(".AsExisting(", appHost, StringComparison.Ordinal);
+        Assert.Contains("builder.AddConnectionString(\"SqlServer\")", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("AddProject(", appHost, StringComparison.Ordinal);
-        Assert.Contains(".WaitForCompletion(childrenMigrations)", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain(".WaitForCompletion(childrenMigrations)", appHost, StringComparison.Ordinal);
         Assert.Contains(".WaitForCompletion(santaMigrations)", appHost, StringComparison.Ordinal);
         Assert.Contains("children-letters", appHost, StringComparison.Ordinal);
     }

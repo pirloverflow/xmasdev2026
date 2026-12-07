@@ -47,7 +47,7 @@ public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture
         Assert.DoesNotContain(api.GetProperty("environment").EnumerateObject(), property =>
             property.Name.Contains("SqlServerMigrations", StringComparison.OrdinalIgnoreCase)
             || property.Name.Contains("CES_MASTER_KEY_PASSWORD", StringComparison.OrdinalIgnoreCase)
-            || property.Name.Contains("ServiceBus", StringComparison.OrdinalIgnoreCase));
+            || property.Name == "Muflone__ServiceBus__ConnectionString");
     }
 
     private static string[] GetRelatedDisplayNames(JsonElement[] resources, JsonElement resource, string relationshipType) =>

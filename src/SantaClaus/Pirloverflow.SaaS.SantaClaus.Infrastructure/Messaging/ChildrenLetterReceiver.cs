@@ -26,7 +26,7 @@ public sealed class ChildrenLetterReceiver(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
     IHostApplicationLifetime applicationLifetime,
-    ILogger<ChildrenLetterReceiver> logger) : IHostedService, IAsyncDisposable
+    ILogger<ChildrenLetterReceiver> logger) : IHostedService, IAsyncDisposable, IChildrenIntakeStatus
 {
     private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(5);
     private readonly ConcurrentDictionary<string, PartitionProgress> _partitionProgress = new(StringComparer.Ordinal);

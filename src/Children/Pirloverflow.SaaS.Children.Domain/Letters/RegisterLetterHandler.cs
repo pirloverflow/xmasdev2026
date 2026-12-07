@@ -6,7 +6,10 @@ using Muflone.Persistence;
 
 namespace Pirloverflow.SaaS.Children.Domain.Letters;
 
-public sealed class RegisterLetterHandler(IRepository repository, ILoggerFactory loggerFactory)
+public sealed class RegisterLetterHandler(
+    IRepository repository,
+    ILoggerFactory loggerFactory,
+    ILetterEventSizeValidator sizeValidator)
     : CommandHandlerAsync<RegisterLetter>(repository, loggerFactory)
 {
     public override async Task HandleAsync(
@@ -24,6 +27,25 @@ public sealed class RegisterLetterHandler(IRepository repository, ILoggerFactory
             command.OriginalText,
             command.SubmittedAtUtc);
 
-        await repository.SaveAsync(letter, command.RequestId, cancellationToken);
+        sizeValidator.Validate(letter, command.RequestId);
+        try
+        {
+            await repository.SaveAsync(letter, command.RequestId, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new LetterRegistrationOutcomeUnknownException(exception);
+        }
     }
 }
+
+public sealed class LetterRegistrationOutcomeUnknownException(Exception innerException)
+    : Exception("The letter registration outcome could not be determined.", innerException);
+
+public interface ILetterEventSizeValidator
+{
+    void Validate(Letter letter, Guid commitId);
+}
+
+public sealed class LetterEventTooLargeException()
+    : Exception("The serialized letter event exceeds the configured size limit.");

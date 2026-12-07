@@ -17,9 +17,10 @@ public sealed class ProjectReferencesTests
             ["Children.Contracts"] = [],
             ["Children.Domain"] = [],
             ["Children.Application"] = ["Children.Domain", "Children.Contracts"],
-            ["Children.Infrastructure"] = ["Children.Application", "Children.Domain", "Children.IntegrationEvents"],
+            ["Children.Infrastructure"] = ["Children.Application", "Children.Domain", "Children.IntegrationEvents", "Children.MufloneIntegrationEvents"],
             ["Children.StreamingAdapter"] = ["Children.Infrastructure", "ServiceDefaults"],
             ["Children.IntegrationEvents"] = [],
+            ["Children.MufloneIntegrationEvents"] = ["Children.IntegrationEvents"],
             ["Migrations"] = ["Children.Infrastructure", "SantaClaus.Infrastructure"],
             ["ServiceDefaults"] = []
         };
@@ -229,6 +230,8 @@ public sealed class ProjectReferencesTests
         Assert.Contains(".WithEnvironment(\"Muflone__EventHub__EventHubName\", mufloneEventHubName)", appHost, StringComparison.Ordinal);
         Assert.Contains(".WithEnvironment(\"Muflone__EventHub__EventHubConsumerGroup\", mufloneEventHubConsumerGroup)", appHost, StringComparison.Ordinal);
         Assert.Contains(".WithEnvironment(\"Muflone__EventHub__BlobStorageContainerName\", mufloneBlobContainerName)", appHost, StringComparison.Ordinal);
+        Assert.Contains("\"childrenAnalysisApiKey\", \"Children:Analysis:ApiKey\", secret: true", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithEnvironment(\"Children__Analysis__ApiKey\", analysisApiKey)", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("children-migrations", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("Pirloverflow.SaaS.CesBootstrap.csproj", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("CES_MASTER_KEY_PASSWORD", appHost, StringComparison.Ordinal);
@@ -289,6 +292,7 @@ public sealed class ProjectReferencesTests
             "Children.Infrastructure" => @"src\Children\Pirloverflow.SaaS.Children.Infrastructure\Pirloverflow.SaaS.Children.Infrastructure.csproj",
             "Children.StreamingAdapter" => @"src\Children\Pirloverflow.SaaS.Children.StreamingAdapter\Pirloverflow.SaaS.Children.StreamingAdapter.csproj",
             "Children.IntegrationEvents" => @"src\Contracts\Pirloverflow.SaaS.Children.IntegrationEvents\Pirloverflow.SaaS.Children.IntegrationEvents.csproj",
+            "Children.MufloneIntegrationEvents" => @"src\Contracts\Pirloverflow.SaaS.Children.MufloneIntegrationEvents\Pirloverflow.SaaS.Children.MufloneIntegrationEvents.csproj",
             "Migrations" => @"src\Pirloverflow.SaaS.Migrations\Pirloverflow.SaaS.Migrations.csproj",
             "ServiceDefaults" => @"src\Pirloverflow.SaaS.ServiceDefaults\Pirloverflow.SaaS.ServiceDefaults.csproj",
             _ => throw new ArgumentOutOfRangeException(nameof(project), project, "Unknown project.")

@@ -9,14 +9,14 @@
       },
       "Azure.Core": {
         "type": "Transitive",
-        "resolved": "1.62.0",
-        "contentHash": "C0ijs91ZW2uhF/VwGLXeayb+RwTWhDxKnrsmqPWg5HkYtPQ93mzaydyMCjAzE0AG5yHc1bpaPc+NPlZUgz3w8g==",
+        "resolved": "1.60.0",
+        "contentHash": "qCa5DLAq0w14aTl9/bvMZNA/QxPzYj1a4zakrpeudxWd4D4YliRHRfccD3yFECeHkMkvQjMmyWLggb8bzhDVKA==",
         "dependencies": {
-          "Microsoft.Bcl.AsyncInterfaces": "10.0.10",
+          "Microsoft.Bcl.AsyncInterfaces": "10.0.9",
           "Microsoft.Identity.Client": "4.84.2",
           "Microsoft.Identity.Client.Extensions.Msal": "4.84.2",
-          "System.ClientModel": "1.15.0",
-          "System.Memory.Data": "10.0.10"
+          "System.ClientModel": "1.14.0",
+          "System.Memory.Data": "10.0.9"
         }
       },
       "Azure.Core.Amqp": {
@@ -71,8 +71,8 @@
       },
       "Microsoft.Bcl.AsyncInterfaces": {
         "type": "Transitive",
-        "resolved": "10.0.10",
-        "contentHash": "TFI6OKYE1XZz4SGuTSH70c6SBdPpFktXsoa1gCxTr3mKrhmXirnvaS0tKz+J3ZWICEAmMpEGn59nO4ICtUpQXA=="
+        "resolved": "10.0.9",
+        "contentHash": "Aq7M8lG6BrHeatqKqncVm9m55ec34k6nnfPRLe/PvGg+b/pAsRM2ejofeKmCLjTXMa+5NGXm382f8CG/D5WDow=="
       },
       "Microsoft.Bcl.Cryptography": {
         "type": "Transitive",
@@ -439,19 +439,27 @@
           "Azure.Identity": "[1.21.0, )",
           "Azure.Messaging.EventHubs": "[5.12.2, )",
           "Azure.Messaging.EventHubs.Processor": "[5.12.2, )",
-          "Azure.Messaging.ServiceBus": "[7.21.0, )",
           "Azure.Storage.Blobs": "[12.30.1, )",
           "Microsoft.Agents.AI.OpenAI": "[1.28.0, )",
           "Microsoft.EntityFrameworkCore.SqlServer": "[11.0.0, )",
           "Muflone": "[10.2.2, )",
           "Muflone.Persistence.Sql": "[10.4.0, )",
+          "Muflone.Transport.Azure": "[10.0.0, )",
           "Pirloverflow.SaaS.Children.Application": "[1.0.0, )",
           "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )",
-          "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )"
+          "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )",
+          "Pirloverflow.SaaS.Children.MufloneIntegrationEvents": "[1.0.0, )"
         }
       },
       "pirloverflow.saas.children.integrationevents": {
         "type": "Project"
+      },
+      "pirloverflow.saas.children.mufloneintegrationevents": {
+        "type": "Project",
+        "dependencies": {
+          "Muflone": "[10.2.2, )",
+          "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )"
+        }
       },
       "pirloverflow.saas.servicedefaults": {
         "type": "Project",
@@ -509,10 +517,10 @@
       "Azure.Messaging.ServiceBus": {
         "type": "CentralTransitive",
         "requested": "[7.21.0, )",
-        "resolved": "7.21.0",
-        "contentHash": "ohX6LPD0ykJciyjAHrsF92vqL7GWXjRqUon2vaZ4pg0H+5TdO7S/9zWcmi5OBpcgP6oBxs/RfHvts9YaL/SAMg==",
+        "resolved": "7.20.1",
+        "contentHash": "DxCkedWPQuiXrIyFcriOhsQcZmDZW+j9d55Ev4nnK3yjMUFjlVe4Hj37fuZTJlNhC3P+7EumqBTt33R6DfOxGA==",
         "dependencies": {
-          "Azure.Core": "1.62.0",
+          "Azure.Core": "1.46.2",
           "Azure.Core.Amqp": "1.3.1",
           "Microsoft.Azure.Amqp": "2.7.0"
         }
@@ -597,6 +605,16 @@
           "Azure.Storage.Blobs": "12.30.1",
           "Microsoft.EntityFrameworkCore": "10.0.14",
           "Microsoft.EntityFrameworkCore.SqlServer": "10.0.14",
+          "Muflone": "10.2.2"
+        }
+      },
+      "Muflone.Transport.Azure": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "1rXISC6MSOs7aQIii900Zj1hiYJtse6LPMfP7R4K7MxPMT6ReTJpT6mw4216KU1TVYceu3kfPBsEKoTUXSwiqw==",
+        "dependencies": {
+          "Azure.Messaging.ServiceBus": "7.20.1",
           "Muflone": "10.2.2"
         }
       },

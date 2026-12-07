@@ -30,6 +30,10 @@ public sealed class SantaClausOptions
 
     public sealed class IntakeOptions
     {
+        public string Transport { get; set; } = "EventHubs";
+
+        public string QueueName { get; set; } = "children-letter-submitted";
+
         public string EventHubName { get; set; } = "children-letters";
 
         public string ConsumerGroupName { get; set; } = "santaclaus-intake";
@@ -91,6 +95,16 @@ public sealed class SantaClausOptionsValidator(IConfiguration configuration) : I
     public ValidateOptionsResult Validate(string? name, SantaClausOptions options)
     {
         var failures = new List<string>();
+        if (options.Intake.Transport is not ("EventHubs" or "ServiceBus"))
+        {
+            failures.Add("SantaClaus:Intake:Transport must be EventHubs or ServiceBus.");
+        }
+        if (options.Intake.Transport == "ServiceBus"
+            && (string.IsNullOrWhiteSpace(options.Intake.QueueName)
+                || string.IsNullOrWhiteSpace(configuration.GetConnectionString("ChildrenIntakeServiceBus"))))
+        {
+            failures.Add("Service Bus intake requires a queue name and ConnectionStrings:ChildrenIntakeServiceBus.");
+        }
         ValidateRetry(options.Evaluation.Retry, "SantaClaus:Evaluation:Retry", failures);
         ValidateRetry(options.Outbox.Retry, "SantaClaus:Outbox:Retry", failures);
 

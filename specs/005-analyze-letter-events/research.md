@@ -54,15 +54,15 @@ Il test live richiede una piattaforma CES supportata; SQL Linux non la prova.
 ## R4 - Analisi e Service Bus
 
 **Decisione**: adapter Agent Framework, schema strutturato ed evidenza
-verbatim; successo non vuoto invia direttamente CloudEvent V3 alla coda
-Service Bus, successo vuoto viene scartato, errore è visibile. Nessun job
+verbatim; successo non vuoto pubblica un evento V3 tramite EventBus Muflone
+su Service Bus, successo vuoto viene scartato, errore è visibile. Nessun job
 o outbox. SantaClaus usa peek-lock e commit inbox prima del complete;
 `EventId` deriva dal fatto e `WishId` da evento/ordinale.
 
-**Motivo**: il receiver attuale usa Event Hubs, non Service Bus, e va
-adattato. Il V3 nel working tree e il parser SantaClaus non richiedono
-stagione, assente nel fatto. Una riconsegna con lo stesso ID e contenuto
-diverso è un conflitto visibile, non un secondo effetto.
+**Motivo**: il consumer SantaClaus attuale non supporta l'evento Muflone e
+sarà sostituito. I dati V3 non richiedono stagione, assente nel fatto.
+Una riconsegna con lo stesso ID e contenuto diverso deve essere trattata
+come conflitto visibile, non come un secondo effetto.
 
 **Alternative**: la precedente outbox darebbe recupero ma è esclusa.
 

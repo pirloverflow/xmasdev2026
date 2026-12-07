@@ -3,6 +3,9 @@ using System.Text.Json.Nodes;
 using System.Text;
 using Json.Schema;
 using Pirloverflow.SaaS.Children.IntegrationEvents;
+using Pirloverflow.SaaS.Children.Application.AnalyzeLetter;
+using Pirloverflow.SaaS.Children.Domain.Letters;
+using Pirloverflow.SaaS.Children.Infrastructure.Messaging;
 using Pirloverflow.SaaS.SantaClaus.Infrastructure.Messaging;
 
 namespace Pirloverflow.SaaS.SantaClaus.ContractTests;
@@ -45,6 +48,25 @@ public sealed class ChildrenSubmissionContractTests
         Assert.Equal(Guid.Parse(example["id"]!.GetValue<string>()), result.EventId);
         Assert.Equal(Guid.Parse(example["data"]!["letterId"]!.GetValue<string>()), result.Registration.LetterId);
         Assert.Single(result.Registration.Wishes);
+    }
+
+    [Fact]
+    public void Children_v3_serializer_is_accepted_by_santaclaus_reader()
+    {
+        var fact = new LetterRegistered(
+            Guid.NewGuid(), Guid.NewGuid(), new LetterId(Guid.NewGuid().ToString("D")),
+            "Ada", "ada@example.test", "Vorrei due trenini e un libro.", DateTimeOffset.UtcNow, 1);
+        var payload = ChildrenCloudEvent.Serialize(fact,
+            [new AnalyzedWish("due trenini", "due"), new AnalyzedWish("un libro", "un")]);
+
+        var parsed = new ChildrenCloudEventReader().Read(payload);
+
+        Assert.Equal(fact.MessageId, parsed.EventId);
+        Assert.Equal(fact.SubmittedAtUtc, parsed.OccurredAtUtc);
+        Assert.Equal(fact.RequestId, parsed.Registration.RequestId);
+        Assert.Equal(fact.OriginalText, parsed.Registration.OriginalText);
+        Assert.Equal(2, parsed.Registration.Wishes.Count);
+        Assert.Equal("due trenini", parsed.Registration.Wishes[0].OriginalText);
     }
 
     [Fact]

@@ -272,6 +272,7 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
             ["CHILDREN_ANALYSIS_TEST_FAKE"] = "true",
             ["CHILDREN_STREAMING_ADAPTER_ENABLED"] = "false",
             ["SANTA_USE_LOCAL_TRANSPORTS"] = "true",
+            ["Muflone__ServiceBus__Enabled"] = "false",
             ["ConnectionStrings__SqlServer"] =
                 GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_RUNTIME_CONNECTION"),
             ["ConnectionStrings__ChildrenDomainEventHub"] =

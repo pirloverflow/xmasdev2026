@@ -7,10 +7,19 @@ using Pirloverflow.SaaS.Children.WebApi.Health;
 using Pirloverflow.SaaS.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+var captureMessages = builder.Configuration["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"];
+if (bool.TryParse(captureMessages, out var captureEnabled) && captureEnabled
+    || string.Equals(captureMessages, "1", StringComparison.OrdinalIgnoreCase)
+    || string.Equals(captureMessages, "yes", StringComparison.OrdinalIgnoreCase)
+    || string.Equals(captureMessages, "on", StringComparison.OrdinalIgnoreCase))
+{
+    throw new InvalidOperationException("GenAI message-content capture must remain disabled.");
+}
 builder.AddServiceDefaults();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
 builder.Services.AddChildrenPersistence(builder.Configuration);
+builder.Services.AddChildrenAzureTransport(builder.Configuration);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddSafeExceptionHandling();
 builder.Services.AddScoped<RegisterLetterHandler>();

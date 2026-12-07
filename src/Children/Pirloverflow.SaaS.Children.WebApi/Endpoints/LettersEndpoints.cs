@@ -4,6 +4,7 @@ using System.Net.Mail;
 using Microsoft.AspNetCore.Http.Features;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
+using Pirloverflow.SaaS.Children.Domain.Letters;
 
 namespace Pirloverflow.SaaS.Children.WebApi.Endpoints;
 
@@ -12,6 +13,9 @@ public static class LettersEndpoints
     public static IEndpointRouteBuilder MapLettersEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/letters", SubmitAsync);
+        endpoints.MapPost("/api/children/v2/letters", (HttpContext context) =>
+            Problem(context, StatusCodes.Status410Gone, "structured_submission_retired",
+                "Questa modalità di invio non è più disponibile. Usa /api/letters.", "notRegistered"));
         return endpoints;
     }
 
@@ -111,6 +115,22 @@ public static class LettersEndpoints
                     result.SubmittedAtUtc),
                 statusCode: StatusCodes.Status201Created);
         }
+        catch (LetterEventTooLargeException)
+        {
+            return Problem(context, StatusCodes.Status413PayloadTooLarge,
+                "submission_too_large", "Riduci la dimensione della letterina e riprova.", "notRegistered", requestId);
+        }
+        catch (LetterRegistrationOutcomeUnknownException exception)
+        {
+            logger.LogError(
+                "Letter registration outcome unknown for request {RequestId} with exception type {ExceptionType}.",
+                requestId,
+                exception.InnerException?.GetType().Name);
+            return Problem(context, StatusCodes.Status503ServiceUnavailable,
+                "submission_outcome_unknown",
+                "Non è stato possibile verificare l'esito. Un nuovo invio può creare un duplicato.",
+                "unknown", requestId);
+        }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.LogError(
@@ -137,6 +157,7 @@ public static class LettersEndpoints
             Title = status switch
             {
                 StatusCodes.Status409Conflict => "Conflitto nella richiesta",
+                StatusCodes.Status410Gone => "Modalità di invio dismessa",
                 StatusCodes.Status413PayloadTooLarge => "Letterina troppo grande",
                 StatusCodes.Status415UnsupportedMediaType => "Formato non supportato",
                 StatusCodes.Status503ServiceUnavailable => "Invio temporaneamente non disponibile",

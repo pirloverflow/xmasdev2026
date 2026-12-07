@@ -15,7 +15,7 @@
         <header class="letter-header">
             <p class="holiday-eyebrow">Natale 2026 <span aria-hidden="true">·</span> una demo sicura</p>
             <h1>La tua letterina</h1>
-            <p>Raccontaci i tuoi desideri: la tua richiesta sarà registrata e analizzata in un secondo momento.</p>
+            <p>Raccontaci i tuoi desideri: la tua richiesta sarà registrata per una possibile analisi successiva.</p>
         </header>
 
         <p class="synthetic-warning" role="note">
@@ -26,7 +26,7 @@
         {
             <section class="submission-confirmed" role="status" aria-live="polite">
                 <h2>Invio registrato</h2>
-                <p>La tua letterina è stata registrata e sarà analizzata successivamente. Questo non significa che sia stata ammessa, che un regalo sarà prodotto o che arriverà a destinazione.</p>
+                <p>La tua letterina è stata registrata. L'analisi e la consegna non sono garantite: questa conferma non significa che sia stata ammessa, che un regalo sarà prodotto o che arriverà a destinazione.</p>
                 <p>Riferimento: <code>@_confirmed.LetterId</code></p>
                 @if (!string.IsNullOrWhiteSpace(_message))
                 {
@@ -108,12 +108,14 @@
                     ChildEmail = _pending.Payload.ChildEmail,
                     Text = _pending.Payload.Text
                 };
+                _message = "L'esito dell'invio precedente potrebbe essere incerto. Ripetere l'invio può creare una letterina duplicata.";
             }
         }
         catch (JSException)
         {
             _storageUnavailable = true;
         }
+        StateHasChanged();
     }
 
     private async Task SubmitAsync()
@@ -162,10 +164,23 @@
                     _message = "L'invio è stato registrato, ma non è stato possibile aggiornare lo stato salvato in questa scheda.";
                 }
             }
+            else if (outcome.Problem?.Outcome == "notRegistered")
+            {
+                _message = outcome.Problem.Detail ?? "La richiesta non è stata registrata.";
+                try
+                {
+                    await PendingStore.ClearAsync();
+                    _pending = null;
+                }
+                catch (JSException)
+                {
+                    _storageUnavailable = true;
+                    _message += " Non è stato possibile aggiornare lo stato salvato in questa scheda.";
+                }
+            }
             else
             {
-                _message = outcome.Problem?.Detail
-                    ?? "Non è stato possibile verificare l'esito. Riprendi l'invio con la stessa richiesta.";
+                _message = "Non è stato possibile verificare l'esito. Ripetere l'invio può creare una letterina duplicata.";
             }
         }
         finally

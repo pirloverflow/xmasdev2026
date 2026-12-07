@@ -81,7 +81,34 @@ var childrenWebApi = builder.AddCSharpApp(
     .WithEnvironment("Muflone__SqlStore__SnapshotSize", mufloneSnapshotSize)
     .WithEnvironment("Muflone__EventHub__EventHubName", mufloneEventHubName)
     .WithEnvironment("Muflone__EventHub__EventHubConsumerGroup", mufloneEventHubConsumerGroup)
-    .WithEnvironment("Muflone__EventHub__BlobStorageContainerName", mufloneBlobContainerName);
+    .WithEnvironment("Muflone__EventHub__BlobStorageContainerName", mufloneBlobContainerName)
+    .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "false");
+
+var analysisEndpoint = builder.Configuration["Children:Analysis:Endpoint"];
+var analysisDeployment = builder.Configuration["Children:Analysis:Deployment"];
+if (!string.IsNullOrWhiteSpace(analysisEndpoint))
+{
+    childrenWebApi.WithEnvironment("Children__Analysis__Endpoint", analysisEndpoint);
+}
+if (!string.IsNullOrWhiteSpace(analysisDeployment))
+{
+    childrenWebApi.WithEnvironment("Children__Analysis__Deployment", analysisDeployment);
+}
+if (!string.IsNullOrWhiteSpace(analysisEndpoint) || !string.IsNullOrWhiteSpace(analysisDeployment))
+{
+    var analysisApiKey = builder.AddParameterFromConfiguration(
+        "childrenAnalysisApiKey", "Children:Analysis:ApiKey", secret: true);
+    childrenWebApi.WithEnvironment("Children__Analysis__ApiKey", analysisApiKey);
+}
+
+var transportEnabledSetting = builder.Configuration["Muflone:ServiceBus:Enabled"];
+var mufloneTransportEnabled = transportEnabledSetting is not null && bool.Parse(transportEnabledSetting);
+childrenWebApi.WithEnvironment("Muflone__ServiceBus__Enabled", mufloneTransportEnabled ? "true" : "false");
+if (mufloneTransportEnabled)
+{
+    var mufloneServiceBus = builder.AddConnectionString("ChildrenMufloneServiceBus");
+    childrenWebApi.WithEnvironment("Muflone__ServiceBus__ConnectionString", mufloneServiceBus);
+}
 
 builder.AddCSharpApp(
         "children-web",
@@ -177,6 +204,14 @@ if (includeSantaClaus)
         "santaclaus-webapi",
         @"..\SantaClaus\Pirloverflow.SaaS.SantaClaus.WebApi\Pirloverflow.SaaS.SantaClaus.WebApi.csproj")
     .WithReference(runtimeSqlConnection, "SqlServer");
+    if (string.Equals(builder.Configuration["Children:Messaging:SantaIntakeEnabled"], "true",
+        StringComparison.OrdinalIgnoreCase))
+    {
+        var santaIntakeConnection = builder.AddConnectionString("ChildrenSantaIntakeServiceBus");
+        santaWebApi
+            .WithEnvironment("SantaClaus__Intake__Transport", "ServiceBus")
+            .WithEnvironment("ConnectionStrings__ChildrenIntakeServiceBus", santaIntakeConnection);
+    }
     if (useLocalTransports)
     {
         santaWebApi

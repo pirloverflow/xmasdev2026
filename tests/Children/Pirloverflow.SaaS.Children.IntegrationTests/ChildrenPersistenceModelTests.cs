@@ -21,6 +21,9 @@ using Muflone.Persistence.Sql.Dispatcher;
 using Muflone.Persistence.Sql.Helpers;
 using Muflone.Persistence.Sql.Models;
 using Muflone.Persistence.Sql.Persistence;
+using Muflone.Transport.Azure.Models;
+using Pirloverflow.SaaS.Children.Application.AnalyzeLetter;
+using Pirloverflow.SaaS.Children.Infrastructure.Analysis;
 using Pirloverflow.SaaS.Children.Domain.Letters;
 using Pirloverflow.SaaS.Children.Infrastructure;
 using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
@@ -113,6 +116,9 @@ public sealed class ChildrenPersistenceModelTests
         services.AddChildrenPersistence(configuration);
 
         Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IDomainEventHandlerAsync<LetterRegistered>)
+            && descriptor.Lifetime == ServiceLifetime.Scoped);
+        Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(IHostedService)
             && descriptor.ImplementationType == typeof(UnrelatedHostedService));
         Assert.Contains(services, descriptor =>
@@ -137,6 +143,54 @@ public sealed class ChildrenPersistenceModelTests
         var options = eventStoreContext.GetService<IDbContextOptions>();
         var coreOptions = Assert.Single(options.Extensions.OfType<CoreOptionsExtension>());
         Assert.False(coreOptions.IsSensitiveDataLoggingEnabled);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task Analyzer_requires_an_explicit_api_key(string? apiKey)
+    {
+        var configuration = AnalysisConfiguration(apiKey);
+        var services = new ServiceCollection().AddLogging();
+        services.AddChildrenPersistence(configuration);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<ILetterWishAnalyzer>());
+
+        Assert.Contains("Children:Analysis:ApiKey", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Analyzer_resolves_with_an_explicit_api_key()
+    {
+        var configuration = AnalysisConfiguration("synthetic-key");
+        var services = new ServiceCollection().AddLogging();
+        services.AddChildrenPersistence(configuration);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        Assert.IsType<AgentLetterWishAnalyzer>(scope.ServiceProvider.GetRequiredService<ILetterWishAnalyzer>());
+    }
+
+    private static ConfigurationManager AnalysisConfiguration(string? apiKey)
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:SqlStore:ConnectionString"] = "Server=(local);Database=Children;Trusted_Connection=True",
+            ["Muflone:EventHub:EventHubConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
+            ["Muflone:EventHub:EventHubName"] = "test-events",
+            ["Muflone:EventHub:EventHubConsumerGroup"] = "test",
+            ["Muflone:EventHub:BlobStorageConnectionString"] = "UseDevelopmentStorage=true",
+            ["Muflone:EventHub:BlobStorageContainerName"] = "test-checkpoints",
+            ["Children:Analysis:Endpoint"] = "https://example.invalid",
+            ["Children:Analysis:Deployment"] = "test-deployment",
+            ["Children:Analysis:ApiKey"] = apiKey
+        });
+        return configuration;
     }
 
     [Theory]
@@ -204,6 +258,76 @@ public sealed class ChildrenPersistenceModelTests
     }
 
     [Fact]
+    public async Task Azure_transport_is_optional_and_preserves_the_domain_event_bus()
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:ServiceBus:Enabled"] = "true",
+            ["Muflone:ServiceBus:ConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
+            ["Muflone:ServiceBus:ClientId"] = "children-test"
+        });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IEventBus, ChildrenDomainEventBus>();
+        services.AddChildrenAzureTransport(configuration);
+
+        await using var provider = services.BuildServiceProvider();
+        Assert.IsType<ChildrenDomainEventBus>(provider.GetRequiredService<IEventBus>());
+        Assert.Single(provider.GetServices<IEventBus>());
+        Assert.IsType<Muflone.Transport.Azure.ServiceBus>(provider.GetRequiredService<Muflone.Persistence.IServiceBus>());
+        Assert.Equal("children-test", provider.GetRequiredService<AzureServiceBusConfiguration>().ClientId);
+    }
+
+    [Fact]
+    public async Task Publisher_resolves_muflone_transport_without_replacing_domain_bus()
+    {
+        var configuration = AnalysisConfiguration("synthetic-key");
+        configuration["Muflone:ServiceBus:Enabled"] = "true";
+        configuration["Muflone:ServiceBus:ConnectionString"] =
+            "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==";
+        configuration["Muflone:ServiceBus:ClientId"] = "children-test";
+        var services = new ServiceCollection().AddLogging();
+        services.AddChildrenPersistence(configuration);
+        services.AddChildrenAzureTransport(configuration);
+
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        Assert.IsType<ChildrenDomainEventBus>(scope.ServiceProvider.GetRequiredService<IEventBus>());
+        Assert.IsType<ServiceBusAnalyzedLetterPublisher>(
+            scope.ServiceProvider.GetRequiredService<IAnalyzedLetterPublisher>());
+    }
+
+    [Fact]
+    public void Azure_transport_disabled_does_not_require_a_connection()
+    {
+        var services = new ServiceCollection();
+        services.AddChildrenAzureTransport(new ConfigurationManager());
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(Muflone.Persistence.IServiceBus));
+    }
+
+    [Theory]
+    [InlineData("ConnectionString")]
+    [InlineData("ClientId")]
+    public void Azure_transport_enabled_rejects_missing_settings(string missing)
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:ServiceBus:Enabled"] = "true",
+            ["Muflone:ServiceBus:ConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
+            ["Muflone:ServiceBus:ClientId"] = "children-test"
+        });
+        configuration[$"Muflone:ServiceBus:{missing}"] = null;
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddChildrenAzureTransport(configuration));
+        Assert.Contains($"Muflone:ServiceBus:{missing}", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Muflone_CES_deserializes_the_registered_letter_and_its_identity()
     {
         var original = new LetterRegistered(
@@ -218,6 +342,35 @@ public sealed class ChildrenPersistenceModelTests
         Assert.Equal(original.LetterId.Value, decoded.AggregateId.Value);
         Assert.Equal(original.MessageId, decoded.MessageId);
         Assert.Equal(original.OriginalText, decoded.OriginalText);
+    }
+
+    [ExistingMufloneStoreFact]
+    public async Task Existing_Muflone_store_persists_a_synthetic_fact()
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:SqlStore:ConnectionString"] = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL"),
+            ["Muflone:EventHub:EventHubConnectionString"] = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_EVENTHUB"),
+            ["Muflone:EventHub:EventHubName"] = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_EVENTHUB_NAME"),
+            ["Muflone:EventHub:EventHubConsumerGroup"] = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_CONSUMER_GROUP"),
+            ["Muflone:EventHub:BlobStorageConnectionString"] = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_BLOB"),
+            ["Muflone:EventHub:BlobStorageContainerName"] = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_CONTAINER")
+        });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddChildrenPersistence(configuration);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        var letter = Letter.Register(new LetterId(Guid.NewGuid().ToString("D")), Guid.NewGuid(),
+            Guid.NewGuid(), "Demo", "demo@example.invalid", "Un trenino", DateTimeOffset.UtcNow);
+        await scope.ServiceProvider.GetRequiredService<IRepository>()
+            .SaveAsync(letter, Guid.NewGuid(), CancellationToken.None);
+        var context = scope.ServiceProvider.GetRequiredService<EventStoreContext>();
+        Assert.Single(await context.Set<EventStore>()
+            .Where(row => row.AggregateId == letter.LetterId.Value)
+            .ToListAsync());
     }
 
     [DedicatedMufloneSqlFact]
@@ -375,6 +528,24 @@ public sealed class ChildrenPersistenceModelTests
         {
             Event.TrySetResult(message);
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ExistingMufloneStoreFactAttribute : FactAttribute
+    {
+        public ExistingMufloneStoreFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("CHILDREN_TEST_APPEND_SYNTHETIC_EVENT")
+                    != "I_CONFIRM_THE_DATABASE_IS_DEDICATED_AND_ONE_SYNTHETIC_EVENT_WILL_BE_PERSISTED"
+                || new[]
+                {
+                    "CHILDREN_TEST_MUFLONE_SQL", "CHILDREN_TEST_MUFLONE_EVENTHUB",
+                    "CHILDREN_TEST_MUFLONE_EVENTHUB_NAME", "CHILDREN_TEST_MUFLONE_CONSUMER_GROUP",
+                    "CHILDREN_TEST_MUFLONE_BLOB", "CHILDREN_TEST_MUFLONE_CONTAINER"
+                }.Any(name => string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name))))
+            {
+                Skip = "Requires an explicitly dedicated database, consent to append a synthetic event, and complete Muflone configuration.";
+            }
         }
     }
 

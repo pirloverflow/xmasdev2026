@@ -9,6 +9,7 @@
   </Folder>
   <Folder Name="/20 Contracts/">
     <Project Path="src/Contracts/Pirloverflow.SaaS.Children.IntegrationEvents/Pirloverflow.SaaS.Children.IntegrationEvents.csproj" />
+    <Project Path="src/Contracts/Pirloverflow.SaaS.Children.MufloneIntegrationEvents/Pirloverflow.SaaS.Children.MufloneIntegrationEvents.csproj" />
     <Project Path="src/Contracts/Pirloverflow.SaaS.SantaClaus.IntegrationEvents/Pirloverflow.SaaS.SantaClaus.IntegrationEvents.csproj" />
   </Folder>
   <Folder Name="/30 SantaClaus/">

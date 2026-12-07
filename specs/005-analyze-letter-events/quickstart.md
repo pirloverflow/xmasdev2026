@@ -13,7 +13,7 @@ prima dell'implementazione e della configurazione delle risorse richieste.
   prima degli INSERT per il gate live. Principal SQL runtime e migrazioni
   SantaClaus separati; privilegi CES e identità
   Event Hubs secondo [research.md](research.md). Non esporre segreti.
-- Namespace Service Bus e coda `children-letter-submitted` dedicati alla
+- Namespace Service Bus e entità `ChildrenLetterSubmittedIntegrationEvent` dedicati alla
   run, con accessi separati send/receive, e credenziali AI per la prova
   reale opzionale. Le fixture devono possedere risorse e messaggi utilizzati.
 - Solo dati sintetici. Nessuna disabilitazione CES, restore, fault injection
@@ -56,6 +56,48 @@ risorse coinvolte siano dedicate alla run, impostare
 `CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION` a
 `I_CONFIRM_ALL_SQL_EVENT_HUB_BLOB_AND_SANTACLAUS_RESOURCES_ARE_DEDICATED_TO_THIS_TEST_RUN`.
 Le fixture non usano gli user secrets personali dell'AppHost.
+
+Il transport Muflone per Azure Service Bus è disabilitato per default.
+Per abilitarlo nell'AppHost impostare `Muflone:ServiceBus:Enabled` a `true`
+e salvare la connection string negli user secrets con chiave
+`ConnectionStrings:ChildrenMufloneServiceBus`. Senza AppHost, usare
+`Muflone:ServiceBus:ConnectionString`; `Muflone:ServiceBus:ClientId` è
+configurato in `appsettings.json`. Il fatto non viene inoltrato direttamente
+dal transport: il listener avvia l'analisi, che pubblica un evento Muflone.
+Questo collegamento non è ancora certificato su risorse live.
+Lo script `src\Pirloverflow.SaaS.AppHost\Set-MufloneSecrets.ps1` richiede
+la connection string in modalità interattiva; nel JSON di input accetta
+`Muflone.ServiceBus.ConnectionString` e abilita il transport. Se la sezione
+`ServiceBus` manca, conserva le impostazioni del transport già presenti.
+
+Configurare `Children:Analysis:Endpoint`, `Children:Analysis:Deployment` e
+`Children:Analysis:ApiKey` negli user secrets dell'AppHost; la chiave viene
+passata all'analizzatore come parametro segreto. Gli user secrets non sono
+cifrati. Per configurarli dalla radice del repository:
+
+```powershell
+.\src\Pirloverflow.SaaS.AppHost\Set-FoundrySecrets.ps1
+```
+
+Lo script richiede l'endpoint HTTPS della risorsa Azure OpenAI (senza percorso),
+il nome del deployment e la chiave API, inserita senza visualizzarla. In
+alternativa, `-FoundryConfigPath` accetta un file JSON con le proprietà
+`Endpoint`, `Deployment` e `ApiKey`. Il file contiene la chiave in chiaro:
+proteggerlo e non inserirlo nel repository. Senza AppHost, usare le stesse
+chiavi nella configurazione protetta della WebApi.
+Il consumer Service Bus SantaClaus attuale non è compatibile con il nuovo
+evento Muflone e deve essere sostituito da un `IntegrationEventHandlerAsync`.
+L'entità Service Bus con il nome del tipo va predisposta prima dell'invio;
+non abilitare il consumer precedente per questa prova.
+Il limite configurato del body V3 è 200 KiB; il broker può applicare limiti
+ulteriori e un errore di invio non viene riprovato automaticamente.
+
+Il listener Muflone 10.4.0 va considerato un blocco al rilascio finché non
+sono verificate compatibilità dell'envelope e gestione dei segmenti CES:
+nel sorgente esaminato non è presente una ricomposizione dei segmenti e le
+eccezioni vengono scritte sulla console tramite il loro messaggio. Non
+considerare sicuro o completo il percorso sulla sola base della ricezione
+di un evento nell'hub.
 
 ## Invio manuale
 

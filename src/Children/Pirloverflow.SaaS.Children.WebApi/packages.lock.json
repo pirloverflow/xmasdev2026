@@ -609,13 +609,22 @@
           "Microsoft.EntityFrameworkCore.SqlServer": "[11.0.0, )",
           "Muflone": "[10.2.2, )",
           "Muflone.Persistence.Sql": "[10.4.0, )",
+          "Muflone.Transport.Azure": "[10.0.0, )",
           "Pirloverflow.SaaS.Children.Application": "[1.0.0, )",
           "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )",
-          "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )"
+          "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )",
+          "Pirloverflow.SaaS.Children.MufloneIntegrationEvents": "[1.0.0, )"
         }
       },
       "pirloverflow.saas.children.integrationevents": {
         "type": "Project"
+      },
+      "pirloverflow.saas.children.mufloneintegrationevents": {
+        "type": "Project",
+        "dependencies": {
+          "Muflone": "[10.2.2, )",
+          "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )"
+        }
       },
       "pirloverflow.saas.migrations": {
         "type": "Project",
@@ -642,6 +651,7 @@
         "dependencies": {
           "Azure.Identity": "[1.21.0, )",
           "Azure.Messaging.EventHubs.Processor": "[5.12.2, )",
+          "Azure.Messaging.ServiceBus": "[7.21.0, )",
           "Azure.Storage.Blobs": "[12.30.1, )",
           "Microsoft.EntityFrameworkCore.SqlServer": "[11.0.0, )",
           "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )",
@@ -797,6 +807,16 @@
           "Azure.Storage.Blobs": "12.30.1",
           "Microsoft.EntityFrameworkCore": "10.0.14",
           "Microsoft.EntityFrameworkCore.SqlServer": "10.0.14",
+          "Muflone": "10.2.2"
+        }
+      },
+      "Muflone.Transport.Azure": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "1rXISC6MSOs7aQIii900Zj1hiYJtse6LPMfP7R4K7MxPMT6ReTJpT6mw4216KU1TVYceu3kfPBsEKoTUXSwiqw==",
+        "dependencies": {
+          "Azure.Messaging.ServiceBus": "7.20.1",
           "Muflone": "10.2.2"
         }
       },

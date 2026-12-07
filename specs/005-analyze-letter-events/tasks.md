@@ -30,7 +30,13 @@ tramite l'API Muflone è distinta da tale bootstrapper.
 
 **Avanzamento T002–T003**: binding DI, configurazione delle fixture e
 controlli architetturali verificati localmente; restano aperte le prove su
-SQL dedicato, la readiness live e la configurazione/verifica manuale CES.
+SQL dedicato e la readiness live. Nel database configurato, un controllo
+in sola lettura ha rilevato le tabelle Muflone e CES abilitato su
+`dbo.EventStore`, con destinazione Event Hub coerente con la configurazione
+Muflone. Un evento sintetico è stato salvato e riletto tramite `IRepository`
+sullo store configurato; l'utente ne ha confermato la ricezione su Event Hubs.
+Restano da verificare la readiness dell'AppHost e i casi live previsti,
+inclusi permessi e inizializzazione dello schema.
 
 ## Phase 3: User Story 1 — registrare una letterina (P1, MVP)
 
@@ -40,9 +46,20 @@ SQL dedicato, la readiness live e la configurazione/verifica manuale CES.
 ritrovare il fatto dopo riavvio; un retry può creare un altro fatto.
 
 - [ ] T004 [P] [US1] Aggiornare `tests\Children\Pirloverflow.SaaS.Children.UnitTests\Domain\LetterTests.cs` e `tests\Children\Pirloverflow.SaaS.Children.IntegrationTests\LettersEndpointContractTests.cs` per validazione, risposte HTTP, commit incerto, persistenza SQL dopo riavvio e otto retry concorrenti; verificare che ogni receipt corrisponda a un fatto, senza richiedere deduplicazione.
-- [ ] T005 [US1] Allineare `src\Children\Pirloverflow.SaaS.Children.Domain\Letters\RegisterLetter.cs`, `RegisterLetterHandler.cs` e `LetterRegistered.cs` al fatto append-only in `specs\005-analyze-letter-events\data-model.md`, usando il repository Muflone: «Nome e testo non sono vuoti, email è valida»; preservare identità, correlazione, testo originale e data UTC.
+- [X] T005 [US1] Allineare `src\Children\Pirloverflow.SaaS.Children.Domain\Letters\RegisterLetter.cs`, `RegisterLetterHandler.cs` e `LetterRegistered.cs` al fatto append-only in `specs\005-analyze-letter-events\data-model.md`, usando il repository Muflone: «Nome e testo non sono vuoti, email è valida»; preservare identità, correlazione, testo originale e data UTC.
 - [ ] T006 [US1] Aggiornare `src\Children\Pirloverflow.SaaS.Children.Application\SubmitLetter\SubmitLetterHandler.cs`, `SubmissionResult.cs` e `src\Children\Pirloverflow.SaaS.Children.WebApi\Endpoints\LettersEndpoints.cs` secondo `specs\005-analyze-letter-events\contracts\http.md`: body massimo «128 KiB», receipt solo dopo commit noto, esito `unknown` per commit incerto e chiave di sola correlazione; verificare prima del commit in `src\Children\Pirloverflow.SaaS.Children.Infrastructure\` che colonne serializzate e messaggio CES non superino i limiti reali, incluso 1 MB per colonna, senza troncamenti.
 - [ ] T007 [US1] Aggiornare `src\Children\Pirloverflow.SaaS.Children.Web\` per presentare receipt ed esito incerto senza promettere analisi, consegna o deduplicazione dei retry.
+
+**Avanzamento US1**: il fatto è stato verificato localmente anche tramite
+serializzazione e ricostruzione Muflone. L'endpoint distingue un errore
+del repository con esito incerto tramite `503`, rifiuta i body troppo
+grandi anche chunked e ripristina la risposta `410` per la route dismessa.
+Prima del salvataggio un controllo usa la serializzazione Muflone e limita
+ciascuna colonna evento a 200 KiB; ciò non certifica il limite del messaggio
+CES o la ricomposizione dei segmenti.
+La UI avvisa del possibile duplicato e non garantisce analisi o consegna.
+Restano aperte le prove SQL dopo riavvio e retry concorrenti, la verifica
+dei limiti effettivi delle colonne e dei messaggi CES e la prova della UI.
 
 ## Phase 4: User Story 2 — analizzare e consegnare a SantaClaus (P1)
 
@@ -54,8 +71,18 @@ deduplicazione del consumer senza usare il form.
 
 - [ ] T008 [P] [US2] Aggiornare `tests\Children\Pirloverflow.SaaS.Children.UnitTests\Application\`, `tests\SantaClaus\Pirloverflow.SaaS.SantaClaus.ContractTests\ChildrenSubmissionContractTests.cs` e `tests\SantaClaus\Pirloverflow.SaaS.SantaClaus.IntegrationTests\` per desideri verbatim, esito vuoto, output invalido, timeout, V3, riconsegna identica e conflitto; verificare commit prima del complete e nessun secondo effetto.
 - [ ] T009 [US2] Implementare il gestore `LetterRegistered` e l'analyzer Microsoft Agent Framework in `src\Children\Pirloverflow.SaaS.Children.Application\` e `src\Children\Pirloverflow.SaaS.Children.Infrastructure\Analysis\`, collegandoli a `src\Children\Pirloverflow.SaaS.Children.Infrastructure\Messaging\ChildrenDomainEventBus.cs`: «Ogni desiderio e l'eventuale quantità devono essere non vuoti e verificabili verbatim nel testo originale, in ordine e senza occorrenze inventate»; distinguere scarto, errore, refusal e timeout senza job persistito o contenuti sensibili nei log.
-- [ ] T010 [US2] Creare e inviare direttamente da `src\Children\Pirloverflow.SaaS.Children.Infrastructure\Messaging\` il CloudEvent `src\Contracts\Pirloverflow.SaaS.Children.IntegrationEvents\ChildrenLetterSubmittedV3.cs` su Service Bus: `EventId` e `time` dal fatto, `WishId` UUIDv5 dall'evento e ordinale; «`wishes` è non vuoto», `ordinal` contiguo da 1, `wishId` distinti e quantità nullable. Usare `MessageId = EventId`, `ContentType = application/cloudevents+json`, limiti espliciti e diagnostica safe, senza outbox.
-- [ ] T011 [US2] Adattare `src\SantaClaus\Pirloverflow.SaaS.SantaClaus.Infrastructure\Messaging\ChildrenLetterReceiver.cs` a Service Bus peek-lock e configurare la coda dedicata e gli accessi producer/consumer in `src\Pirloverflow.SaaS.AppHost\apphost.cs` e nelle Infrastructure dei due moduli; riusare parser e inbox SantaClaus, completare dopo commit e isolare invalidi o conflitti con percorso di riesame.
+- [ ] T010 [US2] Pubblicare `ChildrenLetterSubmittedIntegrationEvent` tramite `IEventBus` del transport Azure Muflone: `MessageId` e data dal fatto, `WishId` UUIDv5 dall'evento e ordinale; `wishes` non vuoto, ordinali contigui, limiti espliciti e diagnostica safe, senza outbox. Verificare l'invio live sull'entità dedicata.
+- [ ] T011 [US2] Sostituire il consumer SantaClaus con un `IntegrationEventHandlerAsync` Muflone per l'evento condiviso; configurare entità e accessi dedicati, riusare inbox SantaClaus, verificare commit e riconsegne e valutare la sicurezza del deserializer Muflone.
+
+**Avanzamento US2**: implementati analyzer Agent Framework, verifica verbatim,
+invio V3 tramite EventBus Muflone e ricezione Service Bus precedente, con
+test locali. Il consumer precedente non è compatibile col nuovo evento e
+deve essere sostituito. Non è stato eseguito il percorso live; la
+credenziale consumer separata e la compatibilità del listener CES restano
+da verificare. Il sorgente del listener Muflone esaminato non ricompone
+i segmenti e scrive i messaggi delle eccezioni su console: il rilascio è
+bloccato finché questi aspetti non sono risolti o verificati in sicurezza.
+I task restano aperti fino alle prove richieste.
 
 ## Phase 5: User Story 3 — osservare il percorso (P2)
 

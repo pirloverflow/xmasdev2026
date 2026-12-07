@@ -117,10 +117,11 @@ di SantaClaus non è un receiver Service Bus.
    o replay SQL. Analisi, validazione e invio Service Bus sono best effort,
    senza job, outbox o polling persistiti. Un errore rilevato viene loggato
    in modo sicuro; crash, checkpoint o guasti possono perdere il lavoro.
-4. Usare `EventId` stabile dal fatto, `WishId` deterministici per ordinale e
-   CloudEvent V3; SantaClaus usa peek-lock, transazione inbox e complete dopo
-   commit. Riconsegna identica non duplica la letterina; payload diverso con
-   stessa identità è conflitto visibile.
+4. Usare `MessageId` stabile dal fatto e `WishId` deterministici per ordinale;
+   pubblicare l'evento V3 con l'EventBus Muflone. Il futuro handler SantaClaus
+   deve conservare transazione inbox e complete dopo commit. Riconsegna
+   identica non duplica la letterina; payload diverso con stessa identità
+   è conflitto visibile.
 5. Eseguire la demo in un ambiente dedicato vuoto. Non sono previsti
    conversione o controlli di transizione dei dati precedenti; non
    cancellare né alterare database o risorse esistenti.

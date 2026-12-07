@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\..\src\SantaClaus\Pirloverflow.SaaS.SantaClaus.Contracts\Pirloverflow.SaaS.SantaClaus.Contracts.csproj" />
     <ProjectReference Include="..\..\..\src\Contracts\Pirloverflow.SaaS.SantaClaus.IntegrationEvents\Pirloverflow.SaaS.SantaClaus.IntegrationEvents.csproj" />
     <ProjectReference Include="..\..\..\src\Contracts\Pirloverflow.SaaS.Children.IntegrationEvents\Pirloverflow.SaaS.Children.IntegrationEvents.csproj" />
+    <ProjectReference Include="..\..\..\src\Children\Pirloverflow.SaaS.Children.Infrastructure\Pirloverflow.SaaS.Children.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\src\SantaClaus\Pirloverflow.SaaS.SantaClaus.Infrastructure\Pirloverflow.SaaS.SantaClaus.Infrastructure.csproj" />
   </ItemGroup>
 
