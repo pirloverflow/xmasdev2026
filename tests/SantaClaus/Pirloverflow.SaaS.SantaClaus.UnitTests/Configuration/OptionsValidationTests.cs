@@ -60,6 +60,45 @@ public sealed class OptionsValidationTests
         Assert.Contains(result.Failures!, failure => failure.Contains("must not be enabled", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Muflone_service_bus_intake_requires_an_enabled_transport_connection_and_client_id()
+    {
+        var configuration = Configuration(
+            ("ConnectionStrings:SqlServer", "Server=(local);Database=test;"),
+            ("Muflone:ServiceBus:Enabled", "true"),
+            ("Muflone:ServiceBus:ConnectionString", "Endpoint=sb://example.invalid/;"),
+            ("Muflone:ServiceBus:ClientId", "santaclaus"),
+            ("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "false"));
+        var options = new SantaClausOptions
+        {
+            UseLocalTransports = true,
+            AiDeployment = "test-deployment",
+            Intake = new() { Transport = "MufloneServiceBus" }
+        };
+
+        var result = new SantaClausOptionsValidator(configuration).Validate(Options.DefaultName, options);
+
+        Assert.True(result.Succeeded, string.Join(" ", result.Failures ?? []));
+    }
+
+    [Fact]
+    public void Muflone_service_bus_cannot_be_enabled_for_a_legacy_intake_route()
+    {
+        var configuration = Configuration(
+            ("ConnectionStrings:SqlServer", "Server=(local);Database=test;"),
+            ("Muflone:ServiceBus:Enabled", "true"));
+        var options = new SantaClausOptions
+        {
+            UseLocalTransports = true,
+            AiDeployment = "test-deployment"
+        };
+
+        var result = new SantaClausOptionsValidator(configuration).Validate(Options.DefaultName, options);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.Failures!, failure => failure.Contains("only when", StringComparison.Ordinal));
+    }
+
     private static IConfiguration Configuration(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder()
             .AddInMemoryCollection(values.ToDictionary(value => value.Key, value => (string?)value.Value))

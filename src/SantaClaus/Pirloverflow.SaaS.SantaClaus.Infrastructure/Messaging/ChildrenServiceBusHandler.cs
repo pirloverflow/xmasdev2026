@@ -43,7 +43,8 @@ public sealed class ChildrenServiceBusHandler(
             registration.Wishes.Select(wish => new ReceivedWish(wish.WishId, wish.Ordinal,
                 wish.OriginalText, wish.OriginalQuantityText)).ToArray(),
             parsed.RegistrationHash, parsed.PayloadHash, parsed.TraceParent, parsed.TraceState,
-            "ServiceBus", args.FullyQualifiedNamespace, args.EntityPath, null, message.SequenceNumber);
+            "ServiceBus", args.FullyQualifiedNamespace, args.EntityPath, null, message.SequenceNumber,
+            parsed.RegistrationVersion, parsed.EventType);
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var handler = scope.ServiceProvider.GetRequiredService<ReceiveLetterHandler>();

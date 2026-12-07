@@ -13,7 +13,7 @@ public sealed class ArchitectureTests
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["SantaClaus.Web"] = ["SantaClaus.Contracts", "ServiceDefaults"],
-            ["SantaClaus.WebApi"] = ["SantaClaus.Application", "SantaClaus.Infrastructure", "SantaClaus.Contracts", "ServiceDefaults"],
+            ["SantaClaus.WebApi"] = ["SantaClaus.Application", "SantaClaus.Infrastructure", "SantaClaus.Contracts", "Children.MufloneIntegrationEvents", "ServiceDefaults"],
             ["SantaClaus.Contracts"] = [],
             ["SantaClaus.Domain"] = [],
             ["SantaClaus.Application"] = ["SantaClaus.Domain", "SantaClaus.IntegrationEvents"],
@@ -92,17 +92,19 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
-    public void AppHost_uses_external_sql_and_keeps_migrations_scoped_to_santaclaus()
+    public void AppHost_keeps_children_as_default_and_adds_muflone_santaclaus_only_when_selected()
     {
         var appHost = File.ReadAllText(Path.Combine(Root, "src", "Pirloverflow.SaaS.AppHost", "apphost.cs"));
-        Assert.Equal(5, Regex.Matches(appHost, "AddCSharpApp\\(").Count);
+        Assert.Equal(3, Regex.Matches(appHost, "AddCSharpApp\\(").Count);
         Assert.DoesNotContain(".AddDatabase(", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain(".AsExisting(", appHost, StringComparison.Ordinal);
         Assert.Contains("builder.AddConnectionString(\"SqlServer\")", appHost, StringComparison.Ordinal);
-        Assert.DoesNotContain("AddProject(", appHost, StringComparison.Ordinal);
-        Assert.DoesNotContain(".WaitForCompletion(childrenMigrations)", appHost, StringComparison.Ordinal);
-        Assert.Contains(".WaitForCompletion(santaMigrations)", appHost, StringComparison.Ordinal);
-        Assert.Contains("children-letters", appHost, StringComparison.Ordinal);
+        Assert.Contains("SantaClaus:Intake:Transport", appHost, StringComparison.Ordinal);
+        Assert.Contains("\"MufloneServiceBus\"", appHost, StringComparison.Ordinal);
+        Assert.Contains("\"santaclaus-webapi\"", appHost, StringComparison.Ordinal);
+        Assert.Contains("Muflone__ServiceBus__ConnectionString", appHost, StringComparison.Ordinal);
+        Assert.Contains("Muflone__ServiceBus__ClientId", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("santaMigrations", appHost, StringComparison.Ordinal);
     }
 
     private static string[] GetProjectReferences(string path) =>

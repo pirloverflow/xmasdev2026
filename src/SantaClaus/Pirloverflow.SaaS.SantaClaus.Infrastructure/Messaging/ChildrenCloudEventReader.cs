@@ -124,7 +124,7 @@ public sealed class ChildrenCloudEventReader
                 tracestate = traceState,
                 data
             });
-            var canonicalHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(data)));
+            var canonicalHash = ChildrenReceiptHashes.ComputeRegistrationHash(data);
             var payloadHash = Convert.ToHexString(SHA256.HashData(canonicalBytes));
             return new ParsedChildrenLetter(
                 eventId,
@@ -133,7 +133,9 @@ public sealed class ChildrenCloudEventReader
                 traceParent,
                 traceState,
                 canonicalHash,
-                payloadHash);
+                payloadHash,
+                isLegacySchema ? 2 : 3,
+                eventType);
         }
         catch (ChildrenCloudEventException)
         {
@@ -281,7 +283,9 @@ public sealed record ParsedChildrenLetter(
     string? TraceParent,
     string? TraceState,
     string RegistrationHash,
-    string PayloadHash);
+    string PayloadHash,
+    int RegistrationVersion,
+    string EventType);
 
 public sealed class ChildrenCloudEventException(string safeErrorCode, Exception? innerException = null)
     : Exception(safeErrorCode, innerException)

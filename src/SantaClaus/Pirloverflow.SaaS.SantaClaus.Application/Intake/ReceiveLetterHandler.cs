@@ -38,7 +38,9 @@ public sealed record ReceivedRegistration(
     string? Namespace,
     string? Entity,
     string? PartitionId,
-    long? SequenceNumber);
+    long? SequenceNumber,
+    int RegistrationVersion = 2,
+    string EventType = "children.letter-submitted.v2");
 
 public sealed record ReceivedWish(
     Guid WishId,
