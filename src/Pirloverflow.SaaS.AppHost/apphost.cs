@@ -64,28 +64,30 @@ builder.AddCSharpApp(
         @"..\Children\Pirloverflow.SaaS.Children.Web\Pirloverflow.SaaS.Children.Web.csproj")
     .WithReference(childrenWebApi);
 
-if (string.Equals(
-        builder.Configuration["SantaClaus:Intake:Transport"],
-        "MufloneServiceBus",
-        StringComparison.Ordinal))
+var santaClausWebApi = builder.AddCSharpApp(
+        "santaclaus-webapi",
+        @"..\SantaClaus\Pirloverflow.SaaS.SantaClaus.WebApi\Pirloverflow.SaaS.SantaClaus.WebApi.csproj")
+    .WithEnvironment("ConnectionStrings__SqlServer", runtimeSqlConnection);
+
+if (string.Equals(builder.Configuration["SantaClaus:Intake:Transport"], "MufloneServiceBus", StringComparison.Ordinal))
 {
-    var santaClausWebApi = builder.AddCSharpApp(
-            "santaclaus-webapi",
-            @"..\SantaClaus\Pirloverflow.SaaS.SantaClaus.WebApi\Pirloverflow.SaaS.SantaClaus.WebApi.csproj")
+    var santaClausTransportEnabled = builder.Configuration.GetValue<bool>("SantaClaus:Muflone:ServiceBus:Enabled");
+    santaClausWebApi
         .WithEnvironment("SantaClaus__Intake__Transport", "MufloneServiceBus")
-        .WithEnvironment("ConnectionStrings__SqlServer", runtimeSqlConnection)
-        .WithEnvironment(
-            "Muflone__ServiceBus__Enabled",
-            builder.Configuration.GetValue<bool>("SantaClaus:Muflone:ServiceBus:Enabled") ? "true" : "false")
+        .WithEnvironment("Muflone__ServiceBus__Enabled", santaClausTransportEnabled ? "true" : "false")
         .WithEnvironment(
             "Muflone__ServiceBus__ClientId",
             builder.Configuration["SantaClaus:Muflone:ServiceBus:ClientId"] ?? "santaclaus");
 
-    if (builder.Configuration.GetValue<bool>("SantaClaus:Muflone:ServiceBus:Enabled"))
+    if (santaClausTransportEnabled)
     {
         var santaClausServiceBus = builder.AddConnectionString("SantaClausMufloneServiceBus");
         santaClausWebApi.WithEnvironment("Muflone__ServiceBus__ConnectionString", santaClausServiceBus);
     }
+}
+else
+{
+    santaClausWebApi.WithExplicitStart();
 }
 
 builder.Build().Run();

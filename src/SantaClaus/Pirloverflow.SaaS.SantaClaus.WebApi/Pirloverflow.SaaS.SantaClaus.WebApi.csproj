@@ -6,7 +6,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Muflone" />
-    <PackageReference Include="Muflone.Transport.Azure" />
     <PackageReference Include="Newtonsoft.Json" />
     <ProjectReference Include="..\Pirloverflow.SaaS.SantaClaus.Application\Pirloverflow.SaaS.SantaClaus.Application.csproj" />
     <ProjectReference Include="..\Pirloverflow.SaaS.SantaClaus.Infrastructure\Pirloverflow.SaaS.SantaClaus.Infrastructure.csproj" />

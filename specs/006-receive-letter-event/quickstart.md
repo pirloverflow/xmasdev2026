@@ -1,8 +1,10 @@
 # Quickstart: Validate SantaClaus Letter Intake
 
-The Muflone route is opt-in. It uses the pinned
-`Muflone.Transport.Azure` consumer API; it does not add an application-level
-Azure SDK receiver or change Children publication.
+The Muflone route is opt-in. SantaClaus Infrastructure owns and registers the
+pinned `Muflone.Transport.Azure` package. The SantaClaus WebApi ACL registers
+`ChildrenLetterSubmittedIntegrationEventHandler` through Muflone's
+`AddIntegrationEventHandler` API. This does not add an application-level Azure
+SDK receiver or change Children publication.
 
 ## Prerequisites and setup
 
@@ -23,8 +25,11 @@ Azure SDK receiver or change Children publication.
   `santaclaus` but can be overridden with
   `SantaClaus:Muflone:ServiceBus:ClientId`.
 
-The AppHost adds `santaclaus-webapi` only when the explicit intake selector is
-set. Example non-secret selectors:
+The AppHost always lists `santaclaus-webapi` in the dashboard. It starts
+automatically only when `MufloneServiceBus` is selected; otherwise it stays
+stopped until started manually. Before starting it, configure the usual
+SantaClaus settings (identity, AI, and transport) for the WebApi process.
+Example non-secret selectors for automatic startup:
 
 ```powershell
 $env:SantaClaus__Intake__Transport = 'MufloneServiceBus'
@@ -50,8 +55,10 @@ dotnet test 'tests\SantaClaus\Pirloverflow.SaaS.SantaClaus.UnitTests\Pirloverflo
 ```
 
 The contract checks exercise the publisher's Muflone serializer, hostile
-`$type` metadata, scoped handler mapping, V3 receipt metadata, and safe failure
-signals. They do not prove broker settlement or SQL commit behavior.
+`$type` metadata, handler mapping, V3 receipt metadata, safe failure signals,
+and package/handler registration. They do not prove that hosted dispatch uses
+the configured serializer, how handler failures affect broker settlement, or
+SQL commit behavior.
 
 ## Isolated live acceptance
 
@@ -63,16 +70,20 @@ settlement.
 
 | Exercise | Expected |
 | --- | --- |
-| Deliver 10 valid V3 submissions with ordered wishes and optional quantity wording | 10 receipts with matching identities, UTC times, letter text and wishes; completion follows commit. |
+| Deliver 10 valid V3 submissions with ordered wishes and optional quantity wording | 10 receipts with matching identities, UTC times, letter text and wishes. Observe broker settlement relative to SQL commit. |
 | Redeliver all 10 unchanged | Still 10 receipts and unchanged original records. |
-| Deliver malformed/unsupported events or changed content under an existing identity | No receipt changes; safe error codes are logged; Muflone dead-letters after its package retry count. |
-| Simulate a transient SQL failure and recover before package retries are exhausted | No completion while the transaction fails; redelivery records exactly one receipt. |
+| Deliver malformed/unsupported events or changed content under an existing identity | No receipt changes; determine from observed behavior whether failures are surfaced safely and delivery is retried or completed. |
+| Simulate a transient SQL failure and recover after the first failed attempt | Verify that failure is not acknowledged prematurely and redelivery records exactly one receipt. |
 | Select legacy Event Hubs and CloudEvent Service Bus modes separately | Each continues to resolve only its original receiver path. |
 
-Muflone abandons failed deliveries while `DeliveryCount <= 3` and dead-letters
-on a later delivery; this policy is fixed in the pinned package and the
-dead-letter has no reason. The package consumer also has no-op stop/dispose
-methods. Verify these operational constraints during the live run.
+Do not assume the previous package-consumer retry and dead-letter policy applies
+to the current `AddIntegrationEventHandler` subscriber. Observe hosted handler
+failure behavior, serializer selection, broker settlement, and intake health
+directly. Current Muflone registration does not provide the legacy
+`IChildrenIntakeStatus` implementation required by the WebApi intake health
+check; a healthy process or direct handler test is not proof of receiver
+readiness. Do not treat the Muflone route as deployment-ready until these
+runtime behaviors are resolved and verified.
 
-See the [inbound contract](contracts/children-letter-submitted.md) for
-settlement behavior and the [data model](data-model.md) for receipt identity.
+See the current [SantaClaus intake startup contract](../007-register-santa-azure-transport/contracts/intake-startup.md)
+for route selection and the [data model](data-model.md) for receipt identity.

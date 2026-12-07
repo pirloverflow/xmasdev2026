@@ -1,14 +1,119 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Muflone.Persistence;
+using Muflone.Transport.Azure.Models;
 using Newtonsoft.Json.Linq;
 using Pirloverflow.SaaS.Children.IntegrationEvents;
 using Pirloverflow.SaaS.SantaClaus.Application.Intake;
+using Pirloverflow.SaaS.SantaClaus.Infrastructure;
+using Pirloverflow.SaaS.SantaClaus.Infrastructure.Messaging;
 using Pirloverflow.SaaS.SantaClaus.WebApi.Acl;
 
 namespace Pirloverflow.SaaS.SantaClaus.ContractTests;
 
 public sealed class MufloneIntakeContractTests
 {
+    [Fact]
+    public void Infrastructure_registers_one_muflone_subscriber_and_webapi_registers_one_handler()
+    {
+        var configuration = CreateConfiguration(
+            ("SantaClaus:Intake:Transport", "MufloneServiceBus"),
+            ("Muflone:ServiceBus:Enabled", "true"),
+            ("Muflone:ServiceBus:ConnectionString",
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA=="),
+            ("Muflone:ServiceBus:ClientId", "santaclaus"));
+        var services = new ServiceCollection();
+
+        services.AddSantaClausInfrastructure(configuration);
+        services.AddChildrenLetterSubmittedIntegrationEvent(configuration);
+
+        var transportAssembly = typeof(AzureServiceBusConfiguration).Assembly;
+        var transportHostedServices = services
+            .Where(descriptor =>
+                descriptor.ServiceType == typeof(IHostedService)
+                && descriptor.ImplementationType?.Assembly == transportAssembly)
+            .ToArray();
+        var eventHandlers = services
+            .Where(descriptor =>
+                descriptor.ImplementationType == typeof(ChildrenLetterSubmittedIntegrationEventHandler))
+            .ToArray();
+
+        Assert.Single(transportHostedServices);
+        Assert.Single(eventHandlers);
+        Assert.DoesNotContain(
+            services,
+            descriptor => descriptor.ServiceType == typeof(ChildrenLetterReceiver)
+                || descriptor.ServiceType == typeof(ChildrenServiceBusReceiver));
+    }
+
+    [Theory]
+    [InlineData("Muflone:ServiceBus:Enabled", "false")]
+    [InlineData("Muflone:ServiceBus:ConnectionString", null)]
+    [InlineData("Muflone:ServiceBus:ConnectionString", "")]
+    [InlineData("Muflone:ServiceBus:ConnectionString", "   ")]
+    [InlineData("Muflone:ServiceBus:ClientId", null)]
+    [InlineData("Muflone:ServiceBus:ClientId", "")]
+    [InlineData("Muflone:ServiceBus:ClientId", "   ")]
+    public void Selected_muflone_route_rejects_invalid_settings_before_transport_registration(
+        string invalidKey,
+        string? invalidValue)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["SantaClaus:Intake:Transport"] = "MufloneServiceBus",
+            ["Muflone:ServiceBus:Enabled"] = "true",
+            ["Muflone:ServiceBus:ConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=not-a-secret",
+            ["Muflone:ServiceBus:ClientId"] = "santaclaus"
+        };
+        values[invalidKey] = invalidValue;
+        values["ConnectionStrings:SqlServer"] = "Server=(local);Database=test;";
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var services = new ServiceCollection();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => services.AddSantaClausInfrastructure(configuration));
+
+        Assert.Contains(invalidKey, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("not-a-secret", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            services,
+            descriptor => descriptor.ImplementationType?.Assembly == typeof(AzureServiceBusConfiguration).Assembly);
+        Assert.DoesNotContain(
+            services,
+            descriptor => descriptor.ServiceType == typeof(ChildrenLetterReceiver)
+                || descriptor.ServiceType == typeof(ChildrenServiceBusReceiver));
+    }
+
+    [Theory]
+    [InlineData("EventHubs")]
+    [InlineData("ServiceBus")]
+    public void Legacy_routes_do_not_register_muflone_transport(string transport)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["SantaClaus:Intake:Transport"] = transport,
+            ["ConnectionStrings:ChildrenIntakeServiceBus"] = "Endpoint=sb://legacy.example.invalid/;",
+            ["ConnectionStrings:SqlServer"] = "Server=(local);Database=test;"
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var services = new ServiceCollection();
+
+        services.AddSantaClausInfrastructure(configuration);
+        services.AddChildrenLetterSubmittedIntegrationEvent(configuration);
+
+        var legacyReceiver = transport == "EventHubs"
+            ? typeof(ChildrenLetterReceiver)
+            : typeof(ChildrenServiceBusReceiver);
+
+        Assert.Contains(services, descriptor => descriptor.ServiceType == legacyReceiver);
+        Assert.DoesNotContain(
+            services,
+            descriptor => descriptor.ImplementationType?.Assembly == typeof(AzureServiceBusConfiguration).Assembly);
+    }
+
     [Fact]
     public async Task Fixed_type_serializer_reads_the_publisher_wire_without_activating_type_metadata()
     {
@@ -126,6 +231,14 @@ public sealed class MufloneIntakeContractTests
                 new RegisteredWishV2(Guid.NewGuid(), 1, "A toy", "one")
             ]);
         return new ChildrenLetterSubmittedIntegrationEvent(eventId, occurredAtUtc, data);
+    }
+
+    private static IConfiguration CreateConfiguration(params (string Key, string Value)[] values)
+    {
+        var configurationValues = values
+            .Append((Key: "ConnectionStrings:SqlServer", Value: "Server=(local);Database=test;"))
+            .ToDictionary(value => value.Key, value => (string?)value.Value);
+        return new ConfigurationBuilder().AddInMemoryCollection(configurationValues).Build();
     }
 
     private sealed class RecordingStore : IIntakeStore

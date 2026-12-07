@@ -4,6 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Muflone.Transport.Azure;
+using Muflone.Transport.Azure.Models;
 using Pirloverflow.SaaS.SantaClaus.Application.Intake;
 using Pirloverflow.SaaS.SantaClaus.Infrastructure.Configuration;
 using Pirloverflow.SaaS.SantaClaus.Infrastructure.Messaging;
@@ -51,7 +53,28 @@ public static class InfrastructureHelper
             services.AddSingleton<IChildrenIntakeStatus>(provider => provider.GetRequiredService<ChildrenLetterReceiver>());
             services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<ChildrenLetterReceiver>());
         }
-        else if (intakeTransport != "MufloneServiceBus")
+        else if (intakeTransport == "MufloneServiceBus")
+        {
+            var serviceBus = configuration.GetSection("Muflone:ServiceBus");
+            if (!serviceBus.GetValue<bool>("Enabled"))
+            {
+                throw new InvalidOperationException("Muflone:ServiceBus:Enabled must be true for MufloneServiceBus intake.");
+            }
+            if (string.IsNullOrWhiteSpace(serviceBus["ConnectionString"]))
+            {
+                throw new InvalidOperationException("Muflone:ServiceBus:ConnectionString is required for MufloneServiceBus intake.");
+            }
+            if (string.IsNullOrWhiteSpace(serviceBus["ClientId"]))
+            {
+                throw new InvalidOperationException("Muflone:ServiceBus:ClientId is required for MufloneServiceBus intake.");
+            }
+
+            services.AddMufloneTransportAzure(new AzureServiceBusConfiguration(
+                serviceBus["ConnectionString"]!,
+                string.Empty,
+                serviceBus["ClientId"]!));
+        }
+        else
         {
             throw new InvalidOperationException($"Unsupported SantaClaus intake transport '{intakeTransport}'.");
         }
