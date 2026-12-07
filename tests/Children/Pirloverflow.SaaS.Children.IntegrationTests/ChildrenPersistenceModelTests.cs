@@ -1,117 +1,88 @@
+using System.Text.Json;
+using System.Text;
+using Azure.Messaging.EventHubs.Producer;
+using Azure.Storage.Blobs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Muflone;
+using Muflone.Messages.Events;
+using Muflone.Persistence;
 using Muflone.Persistence.Sql;
+using Muflone.Persistence.Sql.Dispatcher;
+using Muflone.Persistence.Sql.Helpers;
 using Muflone.Persistence.Sql.Models;
+using Muflone.Persistence.Sql.Persistence;
+using Pirloverflow.SaaS.Children.Domain.Letters;
 using Pirloverflow.SaaS.Children.Infrastructure;
 using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
+using Pirloverflow.SaaS.Children.Infrastructure.Messaging;
+using Pirloverflow.SaaS.Children.WebApi.Health;
+using Pirloverflow.SaaS.Migrations.Children;
 
 namespace Pirloverflow.SaaS.Children.IntegrationTests;
 
 public sealed class ChildrenPersistenceModelTests
 {
     [Fact]
-    public void Migrations_create_children_tables_once_and_match_the_runtime_model()
+    public void Runtime_model_contains_only_the_Muflone_event_store()
     {
         using var context = CreateContext();
-        var assembly = context.GetService<IMigrationsAssembly>();
-        var createdTables = assembly.Migrations.Values
-            .Select(migration => assembly.CreateMigration(migration, context.Database.ProviderName!))
-            .SelectMany(migration => migration.UpOperations)
-            .OfType<CreateTableOperation>()
-            .ToArray();
 
-        Assert.Single(createdTables, table => table.Name == "ChildrenLetters");
-        Assert.Single(createdTables, table => table.Name == "ChildrenIntegrationEvents");
-        Assert.Single(createdTables, table => table.Name == "ChildrenDomainEvents");
-        Assert.Single(createdTables, table => table.Name == "ChildrenEventStore");
-        Assert.Single(createdTables, table => table.Name == "ChildrenEventStorePosition");
-        Assert.Single(createdTables, table => table.Name == "ChildrenLetterAnalysisJobs");
-        Assert.Single(createdTables, table => table.Name == "ChildrenOutboxAttempts");
-        Assert.Single(createdTables, table => table.Name == "ChildrenOutboxDeliveries");
-        Assert.Single(createdTables, table => table.Name == "ChildrenRegisteredWishes");
-        Assert.Single(createdTables, table => table.Name == "ChildrenReplayItems");
-        Assert.Single(createdTables, table => table.Name == "ChildrenReplayRequests");
+        Assert.Equal(
+            new[] { typeof(EventStore), typeof(EventStorePosition) }.OrderBy(type => type.FullName),
+            context.Model.GetEntityTypes().Select(entity => entity.ClrType).OrderBy(type => type.FullName));
         Assert.False(context.Database.HasPendingModelChanges());
     }
 
     [Fact]
-    public void Model_maps_children_records_to_dbo_with_required_constraints()
+    public void Cleanup_migration_drops_the_obsolete_registration_and_publication_tables()
     {
         using var context = CreateContext();
-        var model = context.Model;
+        var assembly = context.GetService<IMigrationsAssembly>();
+        var cleanup = assembly.Migrations
+            .Single(pair => pair.Key.EndsWith("_ChildrenRegistrationOnly", StringComparison.Ordinal));
+        var migration = assembly.CreateMigration(cleanup.Value, context.Database.ProviderName!);
+        var droppedTables = migration.UpOperations
+            .OfType<DropTableOperation>()
+            .Select(operation => operation.Name)
+            .ToHashSet(StringComparer.Ordinal);
 
-        var letter = model.FindEntityType(typeof(LetterRecord))!;
-        Assert.Equal("dbo", letter.GetSchema());
-        Assert.Equal("ChildrenLetters", letter.GetTableName());
-        Assert.Equal("nvarchar(max)", letter.FindProperty(nameof(LetterRecord.ChildName))!.GetColumnType());
-        Assert.Equal("nvarchar(max)", letter.FindProperty(nameof(LetterRecord.ChildEmail))!.GetColumnType());
-        Assert.Equal("nvarchar(max)", letter.FindProperty(nameof(LetterRecord.OriginalText))!.GetColumnType());
-        Assert.Equal(1, letter.FindProperty(nameof(LetterRecord.AggregateVersion))!.GetDefaultValue());
+        Assert.True(droppedTables.SetEquals(
+        [
+            "ChildrenDomainEvents",
+            "ChildrenIntegrationEvents",
+            "ChildrenLetterAnalysisJobs",
+            "ChildrenLetters",
+            "ChildrenOutboxAttempts",
+            "ChildrenOutboxDeliveries",
+            "ChildrenRegisteredWishes",
+            "ChildrenReplayItems",
+            "ChildrenReplayRequests",
+            "ChildrenSubmissionRequests"
+        ]));
+    }
 
-        var request = model.FindEntityType(typeof(SubmissionRequestRecord))!;
-        Assert.Equal("ChildrenSubmissionRequests", request.GetTableName());
-        Assert.Contains(request.GetIndexes(), index =>
-            index.IsUnique && index.Properties.Single().Name == nameof(SubmissionRequestRecord.LetterId));
-        Assert.All(request.GetForeignKeys(), foreignKey =>
-            Assert.Equal(DeleteBehavior.NoAction, foreignKey.DeleteBehavior));
+    [Fact]
+    public void Event_store_mapping_preserves_append_only_storage_and_registered_request_uniqueness()
+    {
+        using var context = CreateContext();
+        var eventStore = context.Model.FindEntityType(typeof(EventStore))!;
 
-        var integrationEvent = model.FindEntityType(typeof(IntegrationEventRecord))!;
-        Assert.Equal("ChildrenIntegrationEvents", integrationEvent.GetTableName());
-        Assert.Equal("nvarchar(max)", integrationEvent.FindProperty(nameof(IntegrationEventRecord.PayloadJson))!.GetColumnType());
-        Assert.All(integrationEvent.GetForeignKeys(), foreignKey =>
-            Assert.Equal(DeleteBehavior.NoAction, foreignKey.DeleteBehavior));
-        Assert.Contains(
-            model.GetEntityTypes(),
-            entityType => entityType.GetTableName() == "ChildrenOutboxDeliveries");
-
-        var domainEvent = model.FindEntityType(typeof(LetterDomainEventRecord))!;
-        Assert.Equal("dbo", domainEvent.GetSchema());
-        Assert.Equal("ChildrenDomainEvents", domainEvent.GetTableName());
-        Assert.Equal("nvarchar(max)", domainEvent.FindProperty(nameof(LetterDomainEventRecord.PayloadJson))!.GetColumnType());
-        Assert.Contains(domainEvent.GetIndexes(), index =>
-            index.IsUnique && index.Properties.Select(property => property.Name)
-                .SequenceEqual([nameof(LetterDomainEventRecord.LetterId), nameof(LetterDomainEventRecord.StreamVersion)]));
-        Assert.Contains(domainEvent.GetIndexes(), index =>
-            index.IsUnique && index.Properties.Single().Name == nameof(LetterDomainEventRecord.RequestId));
-        Assert.Contains(domainEvent.GetForeignKeys(), foreignKey =>
-            foreignKey.Properties.Single().Name == nameof(LetterDomainEventRecord.LetterId)
-            && foreignKey.PrincipalEntityType.ClrType == typeof(LetterRecord));
-        Assert.Contains(domainEvent.GetForeignKeys(), foreignKey =>
-            foreignKey.Properties.Single().Name == nameof(LetterDomainEventRecord.RequestId)
-            && foreignKey.PrincipalEntityType.ClrType == typeof(SubmissionRequestRecord));
-
-        var analysisJob = model.FindEntityType(typeof(LetterAnalysisJobRecord))!;
-        Assert.Equal("dbo", analysisJob.GetSchema());
-        Assert.Equal("ChildrenLetterAnalysisJobs", analysisJob.GetTableName());
-        Assert.Contains(analysisJob.GetIndexes(), index =>
-            index.IsUnique && index.Properties.Single().Name == nameof(LetterAnalysisJobRecord.LetterId));
-        Assert.Contains(analysisJob.GetIndexes(), index =>
-            index.IsUnique && index.Properties.Single().Name == nameof(LetterAnalysisJobRecord.PlannedIntegrationEventId));
-        Assert.Contains(analysisJob.GetIndexes(), index =>
-            index.Properties.Select(property => property.Name).SequenceEqual([
-                nameof(LetterAnalysisJobRecord.State),
-                nameof(LetterAnalysisJobRecord.NextAttemptAtUtc),
-                nameof(LetterAnalysisJobRecord.LeaseUntilUtc)]));
-
-        var eventStore = model.FindEntityType(typeof(EventStore))!;
         Assert.Equal("dbo", eventStore.GetSchema());
         Assert.Equal("ChildrenEventStore", eventStore.GetTableName());
         Assert.Equal("nvarchar(36)", eventStore.FindProperty(nameof(EventStore.MessageId))!.GetColumnType());
         Assert.Equal("nvarchar(36)", eventStore.FindProperty(nameof(EventStore.AggregateId))!.GetColumnType());
         Assert.Equal("varbinary(max)", eventStore.FindProperty(nameof(EventStore.Data))!.GetColumnType());
         Assert.Equal("varbinary(max)", eventStore.FindProperty(nameof(EventStore.Metadata))!.GetColumnType());
-        Assert.Equal(
-            "TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.CommitId'))",
-            eventStore.FindProperty("RegistrationRequestId")!.GetComputedColumnSql());
-        Assert.Equal(
-            "TRY_CONVERT(uniqueidentifier, JSON_VALUE(CONVERT(varchar(max), [Metadata]), '$.DomainEventId'))",
-            eventStore.FindProperty("DomainEventId")!.GetComputedColumnSql());
         Assert.Contains(eventStore.GetIndexes(), index =>
             index.IsUnique
             && index.Properties.Select(property => property.Name)
@@ -119,94 +90,337 @@ public sealed class ChildrenPersistenceModelTests
         Assert.Contains(eventStore.GetIndexes(), index =>
             index.IsUnique && index.Properties.Single().Name == "RegistrationRequestId"
             && index.GetFilter()!.Contains("[Version] = 1", StringComparison.Ordinal));
-        Assert.Contains(eventStore.GetIndexes(), index =>
-            index.IsUnique && index.Properties.Single().Name == "DomainEventId");
-        var eventStoreDesignTime = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(EventStore))!;
-        var logicalIdentifiers = Assert.Single(
-            eventStoreDesignTime.GetCheckConstraints(),
-            constraint => constraint.Name == "CK_ChildrenEventStore_LogicalIdentifiers");
-        Assert.Contains("TRY_CONVERT(uniqueidentifier", logicalIdentifiers.Sql, StringComparison.Ordinal);
-        Assert.Contains("IS NOT NULL", logicalIdentifiers.Sql, StringComparison.Ordinal);
-        Assert.Equal("ChildrenEventStorePosition", model.FindEntityType(typeof(EventStorePosition))!.GetTableName());
     }
 
     [Fact]
-    public async Task Package_context_alias_and_factory_share_the_children_model_without_sensitive_logging_or_dispatcher()
+    public async Task Persistence_registration_uses_the_package_context_and_keeps_only_the_live_listener()
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:SqlServer"] =
-                    "Server=(local);Database=Children;Trusted_Connection=True;TrustServerCertificate=True"
-            })
-            .Build();
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:SqlStore:ConnectionString"] =
+                "Server=(local);Database=Children;Trusted_Connection=True;TrustServerCertificate=True",
+            ["Muflone:EventHub:EventHubConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
+            ["Muflone:EventHub:EventHubName"] = "children-domain-events",
+            ["Muflone:EventHub:EventHubConsumerGroup"] = "children-analysis",
+            ["Muflone:EventHub:BlobStorageConnectionString"] = "UseDevelopmentStorage=true",
+            ["Muflone:EventHub:BlobStorageContainerName"] = "children-domain-checkpoints"
+        });
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddHostedService<UnrelatedHostedService>();
         services.AddChildrenPersistence(configuration);
+
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IHostedService)
+            && descriptor.ImplementationType == typeof(UnrelatedHostedService));
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IHostedService)
+            && descriptor.ImplementationType == typeof(EventHubListenerHostedService));
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(IHostedService)
+            && descriptor.ImplementationType == typeof(EventDispatcherHostedService));
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IHostedService)
+            && descriptor.ImplementationType?.Name == "EventStoreSchemaInitializerHostedService");
 
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
-        var childrenContext = scope.ServiceProvider.GetRequiredService<ChildrenDbContext>();
         var eventStoreContext = scope.ServiceProvider.GetRequiredService<EventStoreContext>();
-        Assert.Same(childrenContext, eventStoreContext);
+        Assert.IsType<EventStoreContext>(eventStoreContext);
+        Assert.IsType<EventStoreRepository>(scope.ServiceProvider.GetRequiredService<IRepository>());
+        Assert.IsType<ChildrenDomainEventBus>(scope.ServiceProvider.GetRequiredService<Muflone.IEventBus>());
+        Assert.Equal("children-domain-events",
+            scope.ServiceProvider.GetRequiredService<EventHubParameters>().EventHubName);
 
-        var options = childrenContext.GetService<IDbContextOptions>();
+        var options = eventStoreContext.GetService<IDbContextOptions>();
         var coreOptions = Assert.Single(options.Extensions.OfType<CoreOptionsExtension>());
         Assert.False(coreOptions.IsSensitiveDataLoggingEnabled);
+    }
 
-        var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ChildrenDbContext>>();
-        await using var factoryContext = await factory.CreateDbContextAsync();
-        Assert.IsType<ChildrenDbContext>(factoryContext);
-        Assert.Equal(childrenContext.Model.GetEntityTypes().Select(entity => entity.Name).Order(),
-            factoryContext.Model.GetEntityTypes().Select(entity => entity.Name).Order());
+    [Theory]
+    [InlineData("Muflone:SqlStore:ConnectionString")]
+    [InlineData("Muflone:EventHub:EventHubConnectionString")]
+    [InlineData("Muflone:EventHub:EventHubName")]
+    [InlineData("Muflone:EventHub:EventHubConsumerGroup")]
+    [InlineData("Muflone:EventHub:BlobStorageConnectionString")]
+    [InlineData("Muflone:EventHub:BlobStorageContainerName")]
+    public void Persistence_registration_rejects_missing_or_blank_configuration(string missingKey)
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:SqlStore:ConnectionString"] =
+                "Server=(local);Database=Children;Trusted_Connection=True;TrustServerCertificate=True",
+            ["Muflone:EventHub:EventHubConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
+            ["Muflone:EventHub:EventHubName"] = "children-domain-events",
+            ["Muflone:EventHub:EventHubConsumerGroup"] = "children-analysis",
+            ["Muflone:EventHub:BlobStorageConnectionString"] = "UseDevelopmentStorage=true",
+            ["Muflone:EventHub:BlobStorageContainerName"] = "children-domain-checkpoints"
+        });
+        configuration[missingKey] = "  ";
 
-        Assert.DoesNotContain(
-            provider.GetServices<IHostedService>(),
-            service => service.GetType().Name.Contains("EventDispatcher", StringComparison.Ordinal));
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddChildrenPersistence(configuration));
+        Assert.Contains(missingKey, exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Integration_event_records_cannot_be_updated_or_deleted()
+    public async Task Persistence_registration_binds_Muflone_settings_directly()
     {
-        using var context = CreateContext();
-        var record = NewIntegrationEventRecord();
-        context.IntegrationEvents.Add(record);
-        context.Entry(record).State = EntityState.Modified;
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:SqlStore:ConnectionString"] =
+                "Server=(local);Database=Children;Trusted_Connection=True;TrustServerCertificate=True",
+            ["ConnectionStrings:SqlServer"] =
+                "Server=(local);Database=Other;Trusted_Connection=True;TrustServerCertificate=True",
+            ["Muflone:EventHub:EventHubConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
+            ["Muflone:EventHub:BlobStorageConnectionString"] = "UseDevelopmentStorage=true",
+            ["Muflone:EventHub:EventHubName"] = "children-domain-events",
+            ["Muflone:EventHub:EventHubConsumerGroup"] = "children-analysis",
+            ["Muflone:EventHub:BlobStorageContainerName"] = "children-domain-checkpoints"
+        });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddChildrenPersistence(configuration);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
 
-        Assert.Throws<InvalidOperationException>(() => context.SaveChanges());
+        var parameters = provider.GetRequiredService<EventHubParameters>();
+        var sql = new SqlConnectionStringBuilder(
+            scope.ServiceProvider.GetRequiredService<EventStoreContext>().Database.GetConnectionString());
+        Assert.Equal("(local)", sql.DataSource);
+        Assert.Equal("Children", sql.InitialCatalog);
+        Assert.True(sql.IntegratedSecurity);
+        Assert.Equal(configuration["Muflone:EventHub:EventHubConnectionString"], parameters.EventHubConnectionString);
+        Assert.Equal(configuration["Muflone:EventHub:EventHubName"], parameters.EventHubName);
+        Assert.Equal(configuration["Muflone:EventHub:EventHubConsumerGroup"], parameters.EventHubConsumerGroup);
+        Assert.Equal(configuration["Muflone:EventHub:BlobStorageConnectionString"], parameters.BlobStorageConnectionString);
+        Assert.Equal(configuration["Muflone:EventHub:BlobStorageContainerName"], parameters.BlobStorageContainerName);
     }
 
     [Fact]
-    public async Task Integration_event_records_cannot_be_updated_or_deleted_asynchronously()
+    public void Muflone_CES_deserializes_the_registered_letter_and_its_identity()
     {
-        await using var context = CreateContext();
-        var record = NewIntegrationEventRecord();
-        context.IntegrationEvents.Add(record);
-        context.Entry(record).State = EntityState.Deleted;
+        var original = new LetterRegistered(
+            Guid.NewGuid(), Guid.NewGuid(), new LetterId(Guid.NewGuid().ToString("D")),
+            "Demo", "demo@example.invalid", "Un trenino", DateTimeOffset.UtcNow, 1);
+        var serialized = RepositoryHelper.ToEventData(Guid.NewGuid(), original, new Dictionary<string, object>());
+        var cloudEvent = new ResolvedCloudEvent(
+            Convert.ToHexString(Encoding.UTF8.GetBytes(serialized.Metadata)),
+            Convert.ToHexString(Encoding.UTF8.GetBytes(serialized.Data)));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync());
+        var decoded = Assert.IsType<LetterRegistered>(RepositoryHelper.DeserializeCloudEvent(cloudEvent));
+        Assert.Equal(original.LetterId.Value, decoded.AggregateId.Value);
+        Assert.Equal(original.MessageId, decoded.MessageId);
+        Assert.Equal(original.OriginalText, decoded.OriginalText);
     }
 
-    [Fact]
-    public void Domain_event_records_cannot_be_updated_or_deleted()
+    [DedicatedMufloneSqlFact]
+    public async Task Package_bootstraps_an_append_only_store_and_persists_a_fact()
     {
-        using var context = CreateContext();
-        var record = NewDomainEventRecord();
-        context.DomainEvents.Add(record);
-        context.Entry(record).State = EntityState.Modified;
+        var connectionString = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL")!;
+        var sql = new SqlConnectionStringBuilder(connectionString);
+        Assert.StartsWith("children_demo_test_", sql.InitialCatalog, StringComparison.Ordinal);
 
-        Assert.Throws<InvalidOperationException>(() => context.SaveChanges());
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:SqlStore:ConnectionString"] = connectionString,
+            ["Muflone:EventHub:EventHubConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
+            ["Muflone:EventHub:EventHubName"] = "children-domain-events",
+            ["Muflone:EventHub:EventHubConsumerGroup"] = "children-analysis",
+            ["Muflone:EventHub:BlobStorageConnectionString"] = "UseDevelopmentStorage=true",
+            ["Muflone:EventHub:BlobStorageContainerName"] = "children-domain-checkpoints"
+        });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddChildrenPersistence(configuration);
+        var initializerType = services.Single(descriptor =>
+            descriptor.ServiceType == typeof(IHostedService)
+            && descriptor.ImplementationType?.Name == "EventStoreSchemaInitializerHostedService")
+            .ImplementationType!;
+        await using var provider = services.BuildServiceProvider();
+        var initializer = (IHostedService)ActivatorUtilities.CreateInstance(provider, initializerType);
+        await initializer.StartAsync(CancellationToken.None);
+
+        var letter = Letter.Register(new LetterId(Guid.NewGuid().ToString("D")), Guid.NewGuid(),
+            Guid.NewGuid(), "Demo", "demo@example.invalid", "Un trenino", DateTimeOffset.UtcNow);
+        await using var scope = provider.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IRepository>();
+        await repository.SaveAsync((Muflone.IAggregate)letter, Guid.NewGuid(), CancellationToken.None);
+        var context = scope.ServiceProvider.GetRequiredService<EventStoreContext>();
+        Assert.Single(await context.Set<EventStore>().Where(row => row.AggregateId == letter.LetterId.Value)
+            .ToListAsync());
+        await Assert.ThrowsAsync<SqlException>(() => context.Database.ExecuteSqlAsync(
+            $"UPDATE dbo.EventStore SET Version = Version + 1 WHERE AggregateId = {letter.LetterId.Value}"));
     }
 
-    [Fact]
-    public async Task Domain_event_records_cannot_be_updated_or_deleted_asynchronously()
+    [DedicatedMufloneNoDdlFact]
+    public async Task Package_bootstrap_fails_when_schema_creation_is_not_permitted()
     {
-        await using var context = CreateContext();
-        var record = NewDomainEventRecord();
-        context.DomainEvents.Add(record);
-        context.Entry(record).State = EntityState.Deleted;
+        var connectionString = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL_NO_DDL")!;
+        var sql = new SqlConnectionStringBuilder(connectionString);
+        Assert.StartsWith("children_demo_test_", sql.InitialCatalog, StringComparison.Ordinal);
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:SqlStore:ConnectionString"] = connectionString,
+            ["Muflone:EventHub:EventHubConnectionString"] =
+                "Endpoint=sb://example.invalid/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
+            ["Muflone:EventHub:EventHubName"] = "children-domain-events",
+            ["Muflone:EventHub:EventHubConsumerGroup"] = "children-analysis",
+            ["Muflone:EventHub:BlobStorageConnectionString"] = "UseDevelopmentStorage=true",
+            ["Muflone:EventHub:BlobStorageContainerName"] = "children-domain-checkpoints"
+        });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddChildrenPersistence(configuration);
+        var initializerType = services.Single(descriptor =>
+            descriptor.ServiceType == typeof(IHostedService)
+            && descriptor.ImplementationType?.Name == "EventStoreSchemaInitializerHostedService")
+            .ImplementationType!;
+        await using var provider = services.BuildServiceProvider();
+        var initializer = (IHostedService)ActivatorUtilities.CreateInstance(provider, initializerType);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync());
+        await Assert.ThrowsAsync<SqlException>(() => initializer.StartAsync(CancellationToken.None));
+    }
+
+    [DedicatedMufloneListenerFact]
+    public async Task Package_listener_starts_and_dispatches_a_synthetic_CES_envelope()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL")!;
+        var eventHubConnection = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_EVENTHUB")!;
+        var blobConnection = Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_BLOB")!;
+        Assert.StartsWith("children_demo_test_",
+            new SqlConnectionStringBuilder(connectionString).InitialCatalog, StringComparison.Ordinal);
+        var checkpointContainer = new BlobContainerClient(blobConnection, "children-domain-checkpoints");
+        await checkpointContainer.CreateIfNotExistsAsync();
+
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Muflone:SqlStore:ConnectionString"] = connectionString,
+            ["Muflone:EventHub:EventHubConnectionString"] = eventHubConnection,
+            ["Muflone:EventHub:EventHubName"] = "children-domain-events",
+            ["Muflone:EventHub:EventHubConsumerGroup"] = "children-analysis",
+            ["Muflone:EventHub:BlobStorageConnectionString"] = blobConnection,
+            ["Muflone:EventHub:BlobStorageContainerName"] = "children-domain-checkpoints"
+        });
+        var received = new RecordingEventBus();
+        using var host = new HostBuilder()
+            .ConfigureLogging(logging => logging.ClearProviders())
+            .ConfigureServices(services =>
+            {
+                services.AddChildrenPersistence(configuration);
+                services.AddSingleton<IEventBus>(received);
+            })
+            .Build();
+        await host.StartAsync();
+        try
+        {
+            var letter = Letter.Register(new LetterId(Guid.NewGuid().ToString("D")), Guid.NewGuid(),
+                Guid.NewGuid(), "Demo", "demo@example.invalid", "Un trenino", DateTimeOffset.UtcNow);
+            await using var scope = host.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IRepository>()
+                .SaveAsync((IAggregate)letter, Guid.NewGuid(), CancellationToken.None);
+            var context = scope.ServiceProvider.GetRequiredService<EventStoreContext>();
+            var readiness = await new ChildrenDatabaseHealthCheck(context)
+                .CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+            Assert.Equal(HealthStatus.Healthy, readiness.Status);
+            var row = await context.Set<EventStore>().SingleAsync(item => item.AggregateId == letter.LetterId.Value);
+            var data = JsonSerializer.Serialize(new
+            {
+                eventsource = new { cols = new[] { new { name = "Data" }, new { name = "Metadata" } } },
+                eventrow = new
+                {
+                    current = JsonSerializer.Serialize(new
+                    {
+                        Data = Convert.ToHexString(row.Data),
+                        Metadata = Convert.ToHexString(row.Metadata)
+                    })
+                }
+            });
+            var envelope = JsonSerializer.Serialize(new { data });
+            await using var producer = new EventHubProducerClient(eventHubConnection, "children-domain-events");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+            while (!received.Event.Task.IsCompleted)
+            {
+                using var batch = await producer.CreateBatchAsync(timeout.Token);
+                Assert.True(batch.TryAdd(new Azure.Messaging.EventHubs.EventData(envelope)));
+                await producer.SendAsync(batch, timeout.Token);
+                await Task.WhenAny(received.Event.Task, Task.Delay(TimeSpan.FromSeconds(2), timeout.Token));
+                timeout.Token.ThrowIfCancellationRequested();
+            }
+
+            var registered = Assert.IsType<LetterRegistered>(await received.Event.Task);
+            Assert.Equal(letter.LetterId.Value, registered.LetterId.Value);
+        }
+        finally
+        {
+            await host.StopAsync();
+        }
+    }
+
+    private sealed class RecordingEventBus : IEventBus
+    {
+        public TaskCompletionSource<IEvent> Event { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task PublishAsync<T>(T message, CancellationToken cancellationToken) where T : class, IEvent
+        {
+            Event.TrySetResult(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class DedicatedMufloneSqlFactAttribute : FactAttribute
+    {
+        public DedicatedMufloneSqlFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL"))
+                || Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL_OWNERSHIP") != "isolated-demo")
+            {
+                Skip = "Requires an explicitly owned, isolated Children demo SQL database.";
+            }
+        }
+    }
+
+    private sealed class DedicatedMufloneNoDdlFactAttribute : FactAttribute
+    {
+        public DedicatedMufloneNoDdlFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL_NO_DDL"))
+                || Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL_OWNERSHIP") != "isolated-demo")
+            {
+                Skip = "Requires an explicitly owned, isolated Children demo SQL database without DDL permissions.";
+            }
+        }
+    }
+
+    private sealed class DedicatedMufloneListenerFactAttribute : FactAttribute
+    {
+        public DedicatedMufloneListenerFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL"))
+                || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_EVENTHUB"))
+                || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_BLOB"))
+                || Environment.GetEnvironmentVariable("CHILDREN_TEST_MUFLONE_SQL_OWNERSHIP") != "isolated-demo")
+            {
+                Skip = "Requires explicitly owned SQL, Event Hubs and checkpoint resources for the isolated demo.";
+            }
+        }
+    }
+
+    private sealed class UnrelatedHostedService : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     [Fact]
@@ -240,26 +454,4 @@ public sealed class ChildrenPersistenceModelTests
             .Options;
         return new ChildrenDbContext(options);
     }
-
-    private static IntegrationEventRecord NewIntegrationEventRecord() => new()
-    {
-        EventType = "children.letter-submitted.v1",
-        PayloadJson = "{}",
-        EventId = Guid.NewGuid(),
-        LetterId = Guid.NewGuid(),
-        RequestId = Guid.NewGuid(),
-        OccurredAtUtc = DateTimeOffset.UtcNow
-    };
-
-    private static LetterDomainEventRecord NewDomainEventRecord() => new()
-    {
-        DomainEventId = Guid.NewGuid(),
-        LetterId = Guid.NewGuid(),
-        RequestId = Guid.NewGuid(),
-        StreamVersion = 1,
-        EventType = "children.letter-registered.v1",
-        SchemaVersion = 1,
-        OccurredAtUtc = DateTimeOffset.UtcNow,
-        PayloadJson = "{}"
-    };
 }

@@ -9,7 +9,7 @@ namespace Pirloverflow.SaaS.Children.IntegrationTests;
 public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture<AspireFixture>
 {
     [Fact]
-    public async Task Configured_CES_is_ready_and_host_boundaries_are_preserved()
+    public async Task Database_is_ready_and_host_boundaries_are_preserved()
     {
         using var api = CreateLocalClient(fixture.ChildrenWebApiUri);
         using var description = JsonDocument.Parse(await fixture.DescribeAsync());
@@ -19,43 +19,22 @@ public sealed class StartupReadinessTests(AspireFixture fixture) : IClassFixture
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 
-    [Fact]
-    public async Task Failed_migration_prevents_api_readiness_and_receipt_endpoint()
-    {
-        var failingFixture = new AspireFixture();
-        try
-        {
-            await failingFixture.InitializeWithMigrationFailureAsync();
-            using var description = JsonDocument.Parse(await failingFixture.DescribeAsync());
-            var resources = description.RootElement.GetProperty("resources").EnumerateArray().ToArray();
-            var migrations = FindResource(resources, "children-migrations");
-            var api = FindResource(resources, "children-webapi");
-
-            Assert.Contains(migrations.GetProperty("state").GetString(), new[] { "Exited", "FailedToStart" });
-            Assert.Equal("FailedToStart", api.GetProperty("state").GetString());
-            Assert.Empty(api.GetProperty("urls").EnumerateArray());
-        }
-        finally
-        {
-            await failingFixture.DisposeAsync();
-        }
-    }
-
     private static void AssertHostBoundaries(JsonElement document)
     {
         var resources = document.GetProperty("resources").EnumerateArray().ToArray();
         var api = FindResource(resources, "children-webapi");
         var web = FindResource(resources, "children-web");
-        var migrations = FindResource(resources, "children-migrations");
         var apiWaitsFor = GetRelatedDisplayNames(resources, api, "WaitFor");
-        Assert.Contains("children-migrations", apiWaitsFor);
+        Assert.DoesNotContain("children-migrations", apiWaitsFor);
+        Assert.DoesNotContain(resources, resource =>
+            resource.TryGetProperty("displayName", out var name) && name.GetString() == "children-migrations");
 
         var apiEnvironment = api.GetProperty("environment").EnumerateObject().ToArray();
-        var migrationsEnvironment = migrations.GetProperty("environment").EnumerateObject().ToArray();
-        Assert.Contains(apiEnvironment, property => property.Name == "ConnectionStrings__SqlServer");
+        Assert.Contains(apiEnvironment, property => property.Name == "Muflone__SqlStore__ConnectionString");
+        Assert.Contains(apiEnvironment, property => property.Name == "Muflone__EventHub__EventHubConnectionString");
+        Assert.Contains(apiEnvironment, property => property.Name == "Muflone__EventHub__BlobStorageConnectionString");
+        Assert.DoesNotContain(apiEnvironment, property => property.Name == "ConnectionStrings__SqlServer");
         Assert.DoesNotContain(apiEnvironment, property => property.Name == "ConnectionStrings__SqlServerMigrations");
-        Assert.Contains(migrationsEnvironment, property => property.Name == "ConnectionStrings__SqlServer");
-        Assert.DoesNotContain(migrationsEnvironment, property => property.Name == "ConnectionStrings__SqlServerMigrations");
 
         var webDependencies = GetRelatedDisplayNames(resources, web, "Reference")
             .Concat(GetRelatedDisplayNames(resources, web, "WaitFor"))

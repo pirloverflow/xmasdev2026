@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Diagnostics;
+using System.Net.Mail;
 using Microsoft.AspNetCore.Http.Features;
 using Pirloverflow.SaaS.Children.Application.SubmitLetter;
 using Pirloverflow.SaaS.Children.Contracts;
@@ -70,34 +71,45 @@ public static class LettersEndpoints
                 "validation_failed", "La richiesta è vuota.", "notRegistered", requestId);
         }
 
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(request.ChildName))
+        {
+            errors.Add("childName", ["Il nome è obbligatorio."]);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.ChildEmail)
+            || !MailAddress.TryCreate(request.ChildEmail, out var emailAddress)
+            || !string.Equals(emailAddress.Address, request.ChildEmail, StringComparison.Ordinal))
+        {
+            errors.Add("childEmail", ["L'indirizzo email non è valido."]);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Text))
+        {
+            errors.Add("text", ["Il testo è obbligatorio."]);
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problem(
+                context,
+                StatusCodes.Status400BadRequest,
+                "validation_failed",
+                "Controlla i campi indicati.",
+                "notRegistered",
+                requestId,
+                errors);
+        }
+
         try
         {
             var result = await handler.HandleAsync(requestId, request, cancellationToken);
-            if (result.Kind is SubmissionResultKind.Registered or SubmissionResultKind.Replay)
-            {
-                return Results.Json(
-                    new SubmissionReceipt(
-                        requestId,
-                        Guid.Parse(result.LetterId!.Value),
-                        result.SubmittedAtUtc!.Value),
-                    statusCode: result.Kind == SubmissionResultKind.Registered
-                        ? StatusCodes.Status201Created
-                        : StatusCodes.Status200OK);
-            }
-
-            return result.Kind switch
-            {
-                SubmissionResultKind.Conflict => Problem(context, StatusCodes.Status409Conflict,
-                    "idempotency_conflict", "Questa richiesta è già stata usata con dati diversi.", "conflict", requestId),
-                SubmissionResultKind.Invalid => Problem(context, StatusCodes.Status400BadRequest,
-                    "validation_failed", "Controlla i campi indicati.", "notRegistered", requestId, result.Errors),
-                SubmissionResultKind.TooLarge => Problem(context, StatusCodes.Status413PayloadTooLarge,
-                    "submission_too_large", "Riduci la dimensione della letterina e riprova.", "notRegistered", requestId),
-                SubmissionResultKind.RolledBack => Problem(context, StatusCodes.Status503ServiceUnavailable,
-                    "submission_unavailable", "Non è stato possibile registrare la letterina. Puoi riprovare.", "notRegistered", requestId),
-                _ => Problem(context, StatusCodes.Status503ServiceUnavailable,
-                    "submission_outcome_unknown", "Non è stato possibile verificare l'esito. Riprova con la stessa richiesta.", "unknown", requestId)
-            };
+            return Results.Json(
+                new SubmissionReceipt(
+                    result.RequestId,
+                    Guid.Parse(result.LetterId.Value),
+                    result.SubmittedAtUtc),
+                statusCode: StatusCodes.Status201Created);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

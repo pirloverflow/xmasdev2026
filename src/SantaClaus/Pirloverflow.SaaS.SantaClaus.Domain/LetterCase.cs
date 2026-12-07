@@ -15,8 +15,6 @@ public sealed class LetterCase : AggregateRoot
 
     public ChildReference ChildReference { get; private set; }
 
-    public int SeasonYear { get; private set; }
-
     public string ChildName { get; private set; } = string.Empty;
 
     public string ChildEmail { get; private set; } = string.Empty;
@@ -32,7 +30,6 @@ public sealed class LetterCase : AggregateRoot
     public static LetterCase Register(
         LetterId letterId,
         ChildReference childReference,
-        int seasonYear,
         string childName,
         string childEmail,
         string originalText,
@@ -46,16 +43,15 @@ public sealed class LetterCase : AggregateRoot
             throw new ArgumentException("Source-assigned letter and child reference identifiers are required.");
         }
 
-        if (seasonYear is < 1 or > 9999 || wishes.Count == 0)
+        if (wishes.Count == 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(seasonYear));
+            throw new ArgumentException("At least one registered wish is required.", nameof(wishes));
         }
 
         var @case = new LetterCase();
         @case.RaiseEvent(new LetterCaseRegistered(
             letterId,
             childReference,
-            seasonYear,
             childName,
             childEmail,
             originalText,
@@ -69,7 +65,6 @@ public sealed class LetterCase : AggregateRoot
         LetterId letterId,
         int aggregateVersion,
         ChildReference childReference,
-        int seasonYear,
         string childName,
         string childEmail,
         string originalText,
@@ -83,7 +78,6 @@ public sealed class LetterCase : AggregateRoot
             Version = aggregateVersion,
             LetterId = letterId,
             ChildReference = childReference,
-            SeasonYear = seasonYear,
             ChildName = childName,
             ChildEmail = childEmail,
             OriginalText = originalText,
@@ -99,7 +93,6 @@ public sealed class LetterCase : AggregateRoot
         Id = new LetterCaseDomainId(registered.LetterId.Value.ToString("D"));
         LetterId = registered.LetterId;
         ChildReference = registered.ChildReference;
-        SeasonYear = registered.SeasonYear;
         ChildName = registered.ChildName;
         ChildEmail = registered.ChildEmail;
         OriginalText = registered.OriginalText;
@@ -111,7 +104,6 @@ public sealed class LetterCase : AggregateRoot
     private sealed record LetterCaseRegistered(
         LetterId LetterId,
         ChildReference ChildReference,
-        int SeasonYear,
         string ChildName,
         string ChildEmail,
         string OriginalText,

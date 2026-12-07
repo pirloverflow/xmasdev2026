@@ -24,7 +24,6 @@ public sealed class LetterCaseTests
         var letterCase = LetterCase.Register(
             letterId,
             childReference,
-            2026,
             "Synthetic",
             "child@example.invalid",
             "Original letter",
@@ -68,7 +67,6 @@ public sealed class LetterCaseTests
             letterId,
             7,
             childReference,
-            2026,
             "Synthetic",
             "child@example.invalid",
             "Original letter",

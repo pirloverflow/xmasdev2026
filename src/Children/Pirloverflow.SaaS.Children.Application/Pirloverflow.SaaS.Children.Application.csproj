@@ -3,7 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Pirloverflow.SaaS.Children.Domain\Pirloverflow.SaaS.Children.Domain.csproj" />
     <ProjectReference Include="..\Pirloverflow.SaaS.Children.Contracts\Pirloverflow.SaaS.Children.Contracts.csproj" />
-    <ProjectReference Include="..\..\Contracts\Pirloverflow.SaaS.Children.IntegrationEvents\Pirloverflow.SaaS.Children.IntegrationEvents.csproj" />
   </ItemGroup>
 
 </Project>

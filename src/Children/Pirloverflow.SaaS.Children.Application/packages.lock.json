@@ -34,9 +34,6 @@
           "Muflone": "[10.2.2, )"
         }
       },
-      "pirloverflow.saas.children.integrationevents": {
-        "type": "Project"
-      },
       "Muflone": {
         "type": "CentralTransitive",
         "requested": "[10.2.2, )",

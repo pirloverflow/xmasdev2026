@@ -1,5 +1,6 @@
 #:sdk Aspire.AppHost.Sdk@13.6.5
 #:property AspireUseCliBundle=true
+#:property UserSecretsId=pirloverflow-saas-apphost-4b13ba02-24e6-41ea-9078-981d8082a9c7
 // File-based AppHost package directives carry their own pinned versions.
 #:property ManagePackageVersionsCentrally=false
 #:package Aspire.Hosting.Azure.ServiceBus@13.6.5
@@ -11,10 +12,13 @@ using Aspire.Hosting.Azure;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
-var eventHubNamespace = builder.AddParameter("eventHubNamespace");
-var cesMasterKeyPassword = builder.AddParameter("cesMasterKeyPassword", secret: true);
 var runtimeSqlConnection = builder.AddConnectionString("SqlServer");
-var migrationsSqlConnection = builder.AddConnectionString("SqlServerMigrations");
+var domainEventHubConnection = builder.AddConnectionString("ChildrenDomainEventHub");
+var domainCheckpointConnection = builder.AddConnectionString("ChildrenDomainCheckpointBlob");
+var mufloneSnapshotSize = builder.AddParameter("mufloneSnapshotSize");
+var mufloneEventHubName = builder.AddParameter("mufloneEventHubName");
+var mufloneEventHubConsumerGroup = builder.AddParameter("mufloneEventHubConsumerGroup");
+var mufloneBlobContainerName = builder.AddParameter("mufloneBlobContainerName");
 var includeSantaClaus = !string.Equals(
     builder.Configuration["CHILDREN_TEST_EXCLUDE_SANTACLAUS"],
     "true",
@@ -68,34 +72,16 @@ var eventHubs = builder.AddAzureEventHubs("eventhubs")
 var childrenLetters = eventHubs.AddHub("children-letters");
 var checkpointContainerName = "santaclaus-intake-checkpoints";
 
-var childrenMigrations = builder.AddExecutable(
-        "children-migrations",
-        "dotnet",
-        @"..\..",
-        "ef",
-        "database",
-        "update",
-        "--project",
-        @"src\Pirloverflow.SaaS.Migrations\Pirloverflow.SaaS.Migrations.csproj",
-        "--startup-project",
-        @"src\Pirloverflow.SaaS.Migrations\Pirloverflow.SaaS.Migrations.csproj",
-        "--context",
-        "Pirloverflow.SaaS.Children.Infrastructure.ChildrenDbContext")
-    .WithReference(migrationsSqlConnection, "SqlServer")
-    .WithEnvironment("CES_EVENT_HUB_NAMESPACE", eventHubNamespace)
-    .WithEnvironment("CES_MASTER_KEY_PASSWORD", cesMasterKeyPassword);
 var childrenWebApi = builder.AddCSharpApp(
         "children-webapi",
         @"..\Children\Pirloverflow.SaaS.Children.WebApi\Pirloverflow.SaaS.Children.WebApi.csproj")
-    .WithReference(runtimeSqlConnection, "SqlServer")
-    .WithEnvironment("CES_EVENT_HUB_NAMESPACE", eventHubNamespace)
-    .WaitForCompletion(childrenMigrations)
-    .WithEnvironment("Children__SeasonYear", builder.Configuration["CHILDREN_SEASON_YEAR"] ?? "2026")
-    .WithEnvironment("Children__Analysis__Endpoint", builder.Configuration["CHILDREN_AI_ENDPOINT"] ?? string.Empty)
-    .WithEnvironment("Children__Analysis__Deployment", builder.Configuration["CHILDREN_AI_DEPLOYMENT"] ?? string.Empty)
-    .WithEnvironment("Children__Analysis__Revision", builder.Configuration["CHILDREN_ANALYSIS_REVISION"] ?? "wish-schema-v1")
-    .WithEnvironment("Children__Analysis__TestFake", builder.Configuration["CHILDREN_ANALYSIS_TEST_FAKE"] ?? "false")
-    .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "false");
+    .WithEnvironment("Muflone__SqlStore__ConnectionString", runtimeSqlConnection)
+    .WithEnvironment("Muflone__EventHub__EventHubConnectionString", domainEventHubConnection)
+    .WithEnvironment("Muflone__EventHub__BlobStorageConnectionString", domainCheckpointConnection)
+    .WithEnvironment("Muflone__SqlStore__SnapshotSize", mufloneSnapshotSize)
+    .WithEnvironment("Muflone__EventHub__EventHubName", mufloneEventHubName)
+    .WithEnvironment("Muflone__EventHub__EventHubConsumerGroup", mufloneEventHubConsumerGroup)
+    .WithEnvironment("Muflone__EventHub__BlobStorageContainerName", mufloneBlobContainerName);
 
 builder.AddCSharpApp(
         "children-web",
@@ -119,6 +105,7 @@ if (includeChildrenStreamingAdapter)
 
 if (includeSantaClaus)
 {
+    var migrationsSqlConnection = builder.AddConnectionString("SqlServerMigrations");
     childrenLetters.AddConsumerGroup("santaclaus-intake");
     var storage = builder.AddAzureStorage("storage")
         .RunAsEmulator();
@@ -184,8 +171,7 @@ if (includeSantaClaus)
         @"src\Pirloverflow.SaaS.Migrations\Pirloverflow.SaaS.Migrations.csproj",
         "--context",
         "Pirloverflow.SaaS.SantaClaus.Infrastructure.SantaClausDbContext")
-        .WithReference(migrationsSqlConnection, "SqlServer")
-        .WaitForCompletion(childrenMigrations);
+        .WithReference(migrationsSqlConnection, "SqlServer");
 
     var santaWebApi = builder.AddCSharpApp(
         "santaclaus-webapi",
@@ -210,8 +196,7 @@ if (includeSantaClaus)
     .WithEnvironment("SantaClaus__AiEndpoint", builder.Configuration["SANTA_AI_ENDPOINT"] ?? string.Empty)
     .WithEnvironment("SantaClaus__AiDeployment", builder.Configuration["SANTA_AI_DEPLOYMENT"] ?? string.Empty)
     .WithEnvironment("SantaClaus__AiModelId", builder.Configuration["SANTA_AI_MODEL_ID"] ?? "gpt-5.4-mini")
-    .WithEnvironment("SantaClaus__AiModelVersion", builder.Configuration["SANTA_AI_MODEL_VERSION"] ?? "2026-03-17")
-    .WithEnvironment("SantaClaus__SeasonYear", builder.Configuration["SANTA_SEASON_YEAR"] ?? "2026");
+    .WithEnvironment("SantaClaus__AiModelVersion", builder.Configuration["SANTA_AI_MODEL_VERSION"] ?? "2026-03-17");
 var santaEventHubsNamespace = builder.Configuration["SANTA_EVENTHUBS_NAMESPACE"];
 if (!useLocalTransports)
 {

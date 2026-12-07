@@ -9,7 +9,6 @@ public sealed class LetterRegistered : DomainEvent
         Guid requestId,
         Guid childReference,
         LetterId letterId,
-        int seasonYear,
         string childName,
         string childEmail,
         string originalText,
@@ -20,7 +19,6 @@ public sealed class LetterRegistered : DomainEvent
         RequestId = requestId;
         ChildReference = childReference;
         LetterId = letterId;
-        SeasonYear = seasonYear;
         ChildName = childName;
         ChildEmail = childEmail;
         OriginalText = originalText;
@@ -35,9 +33,13 @@ public sealed class LetterRegistered : DomainEvent
 
     public Guid ChildReference { get; }
 
-    public LetterId LetterId { get; }
+    public new LetterId AggregateId
+    {
+        get => (LetterId)base.AggregateId;
+        init => base.AggregateId = value;
+    }
 
-    public int SeasonYear { get; }
+    public LetterId LetterId { get; }
 
     public string ChildName { get; }
 

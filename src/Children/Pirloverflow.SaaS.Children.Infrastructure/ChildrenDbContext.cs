@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Muflone.Persistence.Sql;
 using Muflone.Persistence.Sql.Models;
-using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure;
 
@@ -12,26 +11,6 @@ public sealed class ChildrenDbContext : EventStoreContext
             options.Extensions.ToDictionary(extension => extension.GetType())))
     {
     }
-
-    public DbSet<LetterRecord> Letters => Set<LetterRecord>();
-
-    public DbSet<RegisteredWishRecord> RegisteredWishes => Set<RegisteredWishRecord>();
-
-    public DbSet<SubmissionRequestRecord> SubmissionRequests => Set<SubmissionRequestRecord>();
-
-    public DbSet<LetterDomainEventRecord> DomainEvents => Set<LetterDomainEventRecord>();
-
-    public DbSet<LetterAnalysisJobRecord> LetterAnalysisJobs => Set<LetterAnalysisJobRecord>();
-
-    public DbSet<IntegrationEventRecord> IntegrationEvents => Set<IntegrationEventRecord>();
-
-    public DbSet<OutboxDeliveryRecord> OutboxDeliveries => Set<OutboxDeliveryRecord>();
-
-    public DbSet<ChildrenOutboxAttemptRecord> OutboxAttempts => Set<ChildrenOutboxAttemptRecord>();
-
-    public DbSet<ChildrenReplayRequestRecord> ReplayRequests => Set<ChildrenReplayRequestRecord>();
-
-    public DbSet<ChildrenReplayItemRecord> ReplayItems => Set<ChildrenReplayItemRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -79,30 +58,6 @@ public sealed class ChildrenDbContext : EventStoreContext
         if (changedEventStoreRows.Length > 0)
         {
             throw new InvalidOperationException("Event store records are append-only.");
-        }
-
-        var changedDomainEvents = ChangeTracker.Entries<LetterDomainEventRecord>()
-            .Where(entry => entry.State is EntityState.Modified or EntityState.Deleted)
-            .ToArray();
-        if (changedDomainEvents.Length > 0)
-        {
-            throw new InvalidOperationException("Domain event records are append-only.");
-        }
-
-        var changedEvents = ChangeTracker.Entries<IntegrationEventRecord>()
-            .Where(entry => entry.State is EntityState.Modified or EntityState.Deleted)
-            .ToArray();
-        if (changedEvents.Length > 0)
-        {
-            throw new InvalidOperationException("Integration event records are append-only.");
-        }
-
-        var changedAttempts = ChangeTracker.Entries<ChildrenOutboxAttemptRecord>()
-            .Where(entry => entry.State is EntityState.Modified or EntityState.Deleted)
-            .ToArray();
-        if (changedAttempts.Length > 0)
-        {
-            throw new InvalidOperationException("Outbox attempt evidence is append-only.");
         }
     }
 }

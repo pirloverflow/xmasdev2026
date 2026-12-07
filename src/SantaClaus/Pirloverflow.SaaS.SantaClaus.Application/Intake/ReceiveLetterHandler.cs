@@ -26,7 +26,6 @@ public sealed record ReceivedRegistration(
     Guid LetterId,
     Guid RequestId,
     Guid ChildReference,
-    int SeasonYear,
     string ChildName,
     string ChildEmail,
     string OriginalText,

@@ -1,23 +1,16 @@
 using Azure.Core;
 using Azure.Identity;
 using Azure.Messaging.EventHubs.Producer;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Muflone;
-using Muflone.Persistence;
 using Muflone.Persistence.Sql;
-using Muflone.Persistence.Sql.Persistence;
-using Pirloverflow.SaaS.Children.Application.Abstractions;
-using Pirloverflow.SaaS.Children.Application.AnalyzeLetter;
-using Pirloverflow.SaaS.Children.Application.RegisterLetter;
-using Pirloverflow.SaaS.Children.Infrastructure.Analysis;
+using Muflone.Persistence.Sql.Dispatcher;
 using Pirloverflow.SaaS.Children.Infrastructure.Configuration;
-using Pirloverflow.SaaS.Children.Infrastructure.Persistence;
-using Pirloverflow.SaaS.Children.Infrastructure.Serialization;
-using Pirloverflow.SaaS.Children.Infrastructure.Messaging.Ces;
 using Pirloverflow.SaaS.Children.Infrastructure.Messaging;
+using Pirloverflow.SaaS.Children.Infrastructure.Messaging.Ces;
 
 namespace Pirloverflow.SaaS.Children.Infrastructure;
 
@@ -25,71 +18,36 @@ public static class InfrastructureHelper
 {
     public static IServiceCollection AddChildrenPersistence(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfigurationManager configuration)
     {
-        services.Configure<ChildrenOptions>(configuration.GetSection(ChildrenOptions.SectionName));
+        RequiredSetting(configuration.GetSection("Muflone:SqlStore"), "ConnectionString");
 
-        var connectionString = configuration.GetConnectionString("SqlServer");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException("The SqlServer connection string is required.");
-        }
-
-        services.AddDbContextFactory<ChildrenDbContext>(options =>
-            options.UseSqlServer(connectionString, sql => sql
-                .MigrationsHistoryTable("ChildrenEfMigrationsHistory", "dbo")
-                .MigrationsAssembly("Pirloverflow.SaaS.Migrations")));
-        services.AddScoped<EventStoreContext>(provider =>
-            provider.GetRequiredService<ChildrenDbContext>());
+        var eventHub = configuration.GetSection("Muflone:EventHub");
+        RequiredSetting(eventHub, "EventHubConnectionString");
+        RequiredSetting(eventHub, "EventHubName");
+        RequiredSetting(eventHub, "EventHubConsumerGroup");
+        RequiredSetting(eventHub, "BlobStorageConnectionString");
+        RequiredSetting(eventHub, "BlobStorageContainerName");
+        var eventHubParameters = eventHub.Get<EventHubParameters>()
+            ?? throw new InvalidOperationException("Muflone:EventHub configuration is required.");
+        services.AddSingleton(eventHubParameters);
         services.AddSingleton<ChildrenDomainEventBus>();
         services.AddSingleton<IEventBus>(provider =>
             provider.GetRequiredService<ChildrenDomainEventBus>());
-        services.AddScoped<EventStoreRepository>();
-        services.AddScoped<MufloneLetterEventReader>();
-        services.AddScoped<IRepository, MufloneLetterRepository>();
-        services.AddScoped<ILetterRegistrationLookup, EfLetterRegistrationLookup>();
-        services.AddScoped<ILetterRegistrationReadiness, EfLetterRegistrationReadiness>();
-        services.AddScoped<ILetterRegistrationProjection, EfLetterRegistrationProjection>();
-        services.AddScoped<LetterRegisteredHandler>();
-        services.AddSingleton<LetterRegistrationRecoveryHealth>();
-        services.AddHostedService<LetterRegistrationRecoveryService>();
-        services.AddSingleton<LetterDomainEventSerializer>();
-        services.AddScoped<ChildrenCesReadiness>();
-
+        services.AddEventstoreSqlPersistence(configuration, ensureSchema: true);
+        var dispatcher = services.Single(descriptor =>
+            descriptor.ServiceType == typeof(IHostedService)
+            && descriptor.ImplementationType == typeof(EventDispatcherHostedService));
+        services.Remove(dispatcher);
         return services;
     }
 
-    public static IServiceCollection AddChildrenAnalysis(
-        this IServiceCollection services,
-        IConfiguration configuration)
+    private static void RequiredSetting(IConfigurationSection section, string name)
     {
-        services.AddSingleton<IValidateOptions<ChildrenAnalysisOptions>, ChildrenAnalysisOptionsValidator>();
-        services.AddOptions<ChildrenAnalysisOptions>()
-            .Bind(configuration.GetSection(ChildrenAnalysisOptions.SectionName))
-            .ValidateOnStart();
-        services.AddSingleton<TokenCredential>(_ => new DefaultAzureCredential());
-        if (configuration.GetValue<bool>("Children:Analysis:TestFake"))
+        if (string.IsNullOrWhiteSpace(section[name]))
         {
-            services.AddSingleton<ILetterWishAnalyzer, DeterministicTestLetterWishAnalyzer>();
+            throw new InvalidOperationException($"{section.Path}:{name} is required.");
         }
-        else
-        {
-            services.AddSingleton<ILetterWishAnalyzer, AgentFrameworkLetterWishAnalyzer>();
-        }
-        services.AddSingleton<IIntegrationEventSerializer, ChildrenIntegrationEventSerializer>();
-        services.AddScoped<ILetterAnalysisWorkStore, EfLetterAnalysisWorkStore>();
-        services.AddSingleton(provider =>
-        {
-            var options = provider.GetRequiredService<IOptions<ChildrenAnalysisOptions>>().Value;
-            return new LetterAnalysisRetryPolicy(
-                options.MaxAttemptsPerCycle,
-                options.InitialBackoffSeconds,
-                options.MaximumBackoffSeconds);
-        });
-        services.AddScoped<AnalyzeLetterHandler>();
-        services.AddHostedService<LetterAnalysisProcessor>();
-
-        return services;
     }
 
     public static IServiceCollection AddChildrenStreamingAdapter(

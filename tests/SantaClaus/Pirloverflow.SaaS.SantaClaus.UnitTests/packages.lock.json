@@ -499,8 +499,7 @@
         "type": "Project",
         "dependencies": {
           "Pirloverflow.SaaS.Children.Contracts": "[1.0.0, )",
-          "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )",
-          "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )"
+          "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )"
         }
       },
       "pirloverflow.saas.children.contracts": {
@@ -525,8 +524,7 @@
           "Microsoft.EntityFrameworkCore.SqlServer": "[11.0.0, )",
           "Microsoft.Extensions.Options.ConfigurationExtensions": "[11.0.0, )",
           "Muflone": "[10.2.2, )",
-          "Muflone.Persistence.Sql": "[10.3.2, )",
-          "Newtonsoft.Json": "[13.0.4, )",
+          "Muflone.Persistence.Sql": "[10.4.0, )",
           "Pirloverflow.SaaS.Children.Application": "[1.0.0, )",
           "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )",
           "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )"
@@ -686,9 +684,9 @@
       },
       "Muflone.Persistence.Sql": {
         "type": "CentralTransitive",
-        "requested": "[10.3.2, )",
-        "resolved": "10.3.2",
-        "contentHash": "mV7IanP/Z/DEmwOed4l168aRCH+a4AOlUzRpI+8tZeXjAGzJX3LmLaF8ffuH8i5aE9V8G4qfdAxckGqncXNvUA==",
+        "requested": "[10.4.0, )",
+        "resolved": "10.4.0",
+        "contentHash": "J8TxsjTeoOjdjXrig8A3RqVQAQgUunx5ipVqzhvZlaihFu5J8VC62bQ3cFpsQb7verur6cpJzWoJv5D74Ylo7Q==",
         "dependencies": {
           "Azure.Messaging.EventHubs": "5.12.2",
           "Azure.Messaging.EventHubs.Processor": "5.12.2",

@@ -8,8 +8,6 @@ public sealed class SantaClausOptions
 {
     public const string SectionName = "SantaClaus";
 
-    public int SeasonYear { get; set; } = 2026;
-
     public bool? UseLocalTransports { get; set; }
 
     public string? EventHubsNamespace { get; set; }
@@ -95,11 +93,6 @@ public sealed class SantaClausOptionsValidator(IConfiguration configuration) : I
         var failures = new List<string>();
         ValidateRetry(options.Evaluation.Retry, "SantaClaus:Evaluation:Retry", failures);
         ValidateRetry(options.Outbox.Retry, "SantaClaus:Outbox:Retry", failures);
-
-        if (options.SeasonYear is < 1 or > 9999)
-        {
-            failures.Add("SantaClaus:SeasonYear must be between 1 and 9999.");
-        }
 
         if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("SqlServer")))
         {

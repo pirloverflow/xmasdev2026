@@ -49,7 +49,6 @@ public sealed class LetterCaseStore(
         {
             LetterId = registration.LetterId,
             ChildReference = registration.ChildReference,
-            SeasonYear = registration.SeasonYear,
             ChildName = registration.ChildName,
             ChildEmail = registration.ChildEmail,
             OriginalText = registration.OriginalText,

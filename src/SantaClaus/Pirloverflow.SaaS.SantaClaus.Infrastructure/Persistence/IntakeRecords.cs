@@ -6,8 +6,6 @@ public sealed class SantaClausLetterRecord
 
     public Guid ChildReference { get; set; }
 
-    public int SeasonYear { get; set; }
-
     public required string ChildName { get; set; }
 
     public required string ChildEmail { get; set; }

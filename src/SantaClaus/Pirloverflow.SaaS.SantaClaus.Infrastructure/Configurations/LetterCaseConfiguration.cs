@@ -10,14 +10,12 @@ public sealed class LetterCaseConfiguration : IEntityTypeConfiguration<SantaClau
     {
         builder.ToTable("SantaClausLetters", table =>
         {
-            table.HasCheckConstraint("CK_SantaClausLetters_SeasonYear", "[SeasonYear] BETWEEN 1 AND 9999");
             table.HasCheckConstraint("CK_SantaClausLetters_RegistrationVersion", "[RegistrationVersion] >= 1");
             table.HasCheckConstraint("CK_SantaClausLetters_InputRevision", "[InputRevision] >= 1");
         });
         builder.HasKey(record => record.LetterId);
         builder.Property(record => record.LetterId).ValueGeneratedNever();
         builder.Property(record => record.ChildReference).IsRequired();
-        builder.Property(record => record.SeasonYear).IsRequired();
         builder.Property(record => record.ChildName).HasColumnType("nvarchar(max)").IsRequired();
         builder.Property(record => record.ChildEmail).HasColumnType("nvarchar(max)").IsRequired();
         builder.Property(record => record.OriginalText).HasColumnType("nvarchar(max)").IsRequired();

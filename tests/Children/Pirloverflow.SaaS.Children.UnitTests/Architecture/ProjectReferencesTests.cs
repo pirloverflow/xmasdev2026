@@ -16,7 +16,7 @@ public sealed class ProjectReferencesTests
             ["Children.WebApi"] = ["Children.Application", "Children.Infrastructure", "Children.Contracts", "Migrations", "ServiceDefaults"],
             ["Children.Contracts"] = [],
             ["Children.Domain"] = [],
-            ["Children.Application"] = ["Children.Domain", "Children.Contracts", "Children.IntegrationEvents"],
+            ["Children.Application"] = ["Children.Domain", "Children.Contracts"],
             ["Children.Infrastructure"] = ["Children.Application", "Children.Domain", "Children.IntegrationEvents"],
             ["Children.StreamingAdapter"] = ["Children.Infrastructure", "ServiceDefaults"],
             ["Children.IntegrationEvents"] = [],
@@ -60,7 +60,7 @@ public sealed class ProjectReferencesTests
     }
 
     [Fact]
-    public void Children_persistence_uses_one_infrastructure_context_and_central_migrations()
+    public void Children_persistence_uses_Muflone_bootstrap_and_central_migrations_for_other_contexts()
     {
         var childrenSource = Path.Combine(Root, "src", "Children");
         var contextDeclarations = Directory.EnumerateFiles(childrenSource, "*.cs", SearchOption.AllDirectories)
@@ -82,7 +82,8 @@ public sealed class ProjectReferencesTests
             childrenSource,
             "Pirloverflow.SaaS.Children.Infrastructure",
             "InfrastructureHelper.cs"));
-        Assert.Contains(".MigrationsAssembly(\"Pirloverflow.SaaS.Migrations\")", infrastructureHelper, StringComparison.Ordinal);
+        Assert.Contains("AddEventstoreSqlPersistence(configuration, ensureSchema: true)", infrastructureHelper, StringComparison.Ordinal);
+        Assert.DoesNotContain("AddDbContextFactory<ChildrenDbContext>", infrastructureHelper, StringComparison.Ordinal);
 
         var migrationFactory = File.ReadAllText(Path.Combine(
             Root,
@@ -185,47 +186,30 @@ public sealed class ProjectReferencesTests
     [Fact]
     public void Messaging_dependencies_match_the_ces_architecture()
     {
-        var packageProps = LoadProject(Path.Combine(Root, "src", "Directory.Packages.props"));
-        var packageVersions = packageProps.Descendants()
-            .Where(element => element.Name.LocalName == "PackageVersion")
-            .Select(element => (string?)element.Attribute("Include"))
-            .OfType<string>()
-            .ToArray();
+        var application = File.ReadAllText(Path.Combine(
+            Root,
+            "src",
+            "Children",
+            "Pirloverflow.SaaS.Children.Application",
+            "SubmitLetter",
+            "SubmitLetterHandler.cs"));
+        var infrastructure = File.ReadAllText(Path.Combine(
+            Root,
+            "src",
+            "Children",
+            "Pirloverflow.SaaS.Children.Infrastructure",
+            "InfrastructureHelper.cs"));
+        var webApi = File.ReadAllText(Path.Combine(
+            Root,
+            "src",
+            "Children",
+            "Pirloverflow.SaaS.Children.WebApi",
+            "Program.cs"));
 
-        Assert.Contains("Azure.Messaging.EventHubs", packageVersions);
-
-        var projectFiles = Directory.EnumerateFiles(Path.Combine(Root, "src", "Children"), "*.csproj", SearchOption.AllDirectories)
-            .Concat(Directory.EnumerateFiles(Path.Combine(Root, "tests"), "*.csproj", SearchOption.AllDirectories))
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
-            .Where(path => path.Contains($"{Path.DirectorySeparatorChar}Children{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
-        var eventHubsReferences = projectFiles.SelectMany(path =>
-            LoadProject(path).Descendants()
-                .Where(element => element.Name.LocalName == "PackageReference")
-                .Where(element => (string?)element.Attribute("Include") == "Azure.Messaging.EventHubs")
-                .Select(_ => Path.GetFullPath(path)));
-
-        Assert.Equal(
-            new[]
-            {
-                Path.GetFullPath(ProjectPath("Children.Infrastructure")),
-                Path.GetFullPath(Path.Combine(Root, "tests", "Children", "Pirloverflow.SaaS.Children.IntegrationTests", "Pirloverflow.SaaS.Children.IntegrationTests.csproj")),
-                Path.GetFullPath(Path.Combine(Root, "tests", "Children", "Pirloverflow.SaaS.Children.EndToEndTests", "Pirloverflow.SaaS.Children.EndToEndTests.csproj"))
-            }.Order(StringComparer.Ordinal),
-            eventHubsReferences.Order(StringComparer.Ordinal));
-
-        var runtimeSources = new[]
-        {
-            File.ReadAllText(Path.Combine(Root, "src", "Children", "Pirloverflow.SaaS.Children.Infrastructure", "Persistence", "EfSubmissionStore.cs")),
-            File.ReadAllText(Path.Combine(Root, "src", "Children", "Pirloverflow.SaaS.Children.Application", "SubmitLetter", "SubmitLetterHandler.cs"))
-        };
-        foreach (var source in runtimeSources)
-        {
-            Assert.DoesNotContain("ServiceBusClient", source, StringComparison.Ordinal);
-            Assert.DoesNotContain("ServiceBusEventPublisher", source, StringComparison.Ordinal);
-            Assert.DoesNotContain("OutboxDispatcher", source, StringComparison.Ordinal);
-            Assert.DoesNotContain("BackgroundService", source, StringComparison.Ordinal);
-            Assert.DoesNotContain("OutboxDeliveries", source, StringComparison.Ordinal);
-        }
+        Assert.Contains("RegisterLetterCommand", application, StringComparison.Ordinal);
+        Assert.Contains("registerLetterHandler.HandleAsync(command", application, StringComparison.Ordinal);
+        Assert.Contains("AddEventstoreSqlPersistence(configuration, ensureSchema: true)", infrastructure, StringComparison.Ordinal);
+        Assert.DoesNotContain("AddChildrenAnalysis", webApi, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -237,8 +221,19 @@ public sealed class ProjectReferencesTests
 
         Assert.Contains("builder.AddConnectionString(\"SqlServer\")", appHost, StringComparison.Ordinal);
         Assert.Contains("builder.AddConnectionString(\"SqlServerMigrations\")", appHost, StringComparison.Ordinal);
-        Assert.Contains(".WithReference(runtimeSqlConnection, \"SqlServer\")", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithEnvironment(\"Muflone__SqlStore__ConnectionString\", runtimeSqlConnection)", appHost, StringComparison.Ordinal);
         Assert.Contains(".WithReference(migrationsSqlConnection, \"SqlServer\")", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithEnvironment(\"Muflone__EventHub__EventHubConnectionString\", domainEventHubConnection)", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithEnvironment(\"Muflone__EventHub__BlobStorageConnectionString\", domainCheckpointConnection)", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithEnvironment(\"Muflone__SqlStore__SnapshotSize\", mufloneSnapshotSize)", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithEnvironment(\"Muflone__EventHub__EventHubName\", mufloneEventHubName)", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithEnvironment(\"Muflone__EventHub__EventHubConsumerGroup\", mufloneEventHubConsumerGroup)", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WithEnvironment(\"Muflone__EventHub__BlobStorageContainerName\", mufloneBlobContainerName)", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("children-migrations", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pirloverflow.SaaS.CesBootstrap.csproj", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("CES_MASTER_KEY_PASSWORD", appHost, StringComparison.Ordinal);
+        Assert.Contains(".WaitForCompletion(santaMigrations)", appHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pirloverflow.SaaS.Children.Infrastructure.ChildrenDbContext", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("AddAzureSqlServer", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("AsExisting", appHost, StringComparison.Ordinal);
         Assert.DoesNotContain("AddDatabase(", appHost, StringComparison.Ordinal);

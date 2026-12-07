@@ -7,7 +7,7 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
 {
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(5);
     private const string OwnershipConfirmation =
-        "I_CONFIRM_THE_CHILDREN_SQL_AND_EVENT_HUB_ARE_DEDICATED_TO_THIS_TEST_RUN";
+        "I_CONFIRM_ALL_SQL_EVENT_HUB_BLOB_AND_SANTACLAUS_RESOURCES_ARE_DEDICATED_TO_THIS_TEST_RUN";
     private const string StreamingOwnershipConfirmation =
         "I_CONFIRM_THE_CHILDREN_SOURCE_TARGET_EVENT_HUBS_AND_CHECKPOINT_CONTAINER_ARE_DEDICATED_TO_THIS_TEST_RUN";
 
@@ -17,33 +17,41 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
         if (!string.Equals(confirmation, OwnershipConfirmation, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "Set CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION only after verifying the SQL database and Event Hub are dedicated to this test run.");
+                "Set CHILDREN_TEST_AZURE_OWNERSHIP_CONFIRMATION only after verifying all SQL, Event Hub, Blob and enabled SantaClaus resources are dedicated to this test run.");
         }
 
         foreach (var name in new[]
         {
             "CHILDREN_TEST_AZURE_SUBSCRIPTION_ID",
             "CHILDREN_TEST_AZURE_TENANT_ID",
-            "CHILDREN_TEST_EVENT_HUB_NAMESPACE",
             "CHILDREN_TEST_SQL_RUNTIME_CONNECTION",
-            "CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION",
             "CHILDREN_TEST_SQL_PROBE_CONNECTION",
-            "CHILDREN_TEST_CES_MASTER_KEY_PASSWORD",
-            "CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING"
+            "CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING",
+            "CHILDREN_TEST_BLOB_CONNECTION_STRING",
+            "CHILDREN_TEST_EVENT_HUB_NAME",
+            "CHILDREN_TEST_EVENT_HUB_CONSUMER_GROUP",
+            "CHILDREN_TEST_BLOB_CONTAINER_NAME",
+            "CHILDREN_TEST_SNAPSHOT_SIZE"
         })
         {
             _ = GetRequiredEnvironmentVariable(name);
         }
 
         var runtimeConnection = GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_RUNTIME_CONNECTION");
-        var migrationsConnection = GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION");
         var probeConnection = GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_PROBE_CONNECTION");
-        if (string.Equals(runtimeConnection, migrationsConnection, StringComparison.Ordinal)
-            || string.Equals(runtimeConnection, probeConnection, StringComparison.Ordinal)
-            || string.Equals(migrationsConnection, probeConnection, StringComparison.Ordinal))
+        if (string.Equals(runtimeConnection, probeConnection, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException(
-                "Runtime, migrations, and test-probe SQL connections must use distinct principals.");
+            throw new InvalidOperationException("Runtime and test-probe SQL connections must be distinct.");
+        }
+
+        if (IsSantaClausLiveIntegrationEnabled)
+        {
+            var migrationsConnection = GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION");
+            if (string.Equals(runtimeConnection, migrationsConnection, StringComparison.Ordinal)
+                || string.Equals(probeConnection, migrationsConnection, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The migrations SQL connection must differ from runtime and probe connections.");
+            }
         }
 
         if (IsStreamingAdapterTestEnabled)
@@ -142,20 +150,6 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
             ["wait", resourceName, "--apphost", appHostPath, "--timeout", timeout.TotalSeconds.ToString("0"), "--non-interactive", "--nologo"],
             timeout,
             cancellationToken);
-
-    public async Task<bool> WaitForFailureAsync(
-        string resourceName,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        var result = await RunAsync(
-            "aspire",
-            ["wait", resourceName, "--apphost", appHostPath, "--timeout", timeout.TotalSeconds.ToString("0"), "--non-interactive", "--nologo"],
-            timeout,
-            cancellationToken,
-            allowNonZeroExit: true);
-        return result.ExitCode != 0;
-    }
 
     public Task ExecuteResourceCommandAsync(
         string resourceName,
@@ -267,28 +261,43 @@ public sealed class AspireCli(string workingDirectory, string appHostPath)
 
     private sealed record CommandResult(string StandardOutput, int ExitCode);
 
-    private static Dictionary<string, string> GetAppHostEnvironment()
+    internal static Dictionary<string, string> GetAppHostEnvironment()
     {
+        ValidateAzureTestEnvironment();
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["CHILDREN_AI_ENDPOINT"] = "https://children-ai-test.invalid",
             ["CHILDREN_AI_DEPLOYMENT"] = "children-test-fake",
             ["CHILDREN_ANALYSIS_REVISION"] = "children-test-fake-v1",
             ["CHILDREN_ANALYSIS_TEST_FAKE"] = "true",
-            ["Parameters__eventHubNamespace"] =
-                GetRequiredEnvironmentVariable("CHILDREN_TEST_EVENT_HUB_NAMESPACE"),
-            ["Parameters__cesMasterKeyPassword"] =
-                GetRequiredEnvironmentVariable("CHILDREN_TEST_CES_MASTER_KEY_PASSWORD"),
+            ["CHILDREN_STREAMING_ADAPTER_ENABLED"] = "false",
+            ["SANTA_USE_LOCAL_TRANSPORTS"] = "true",
             ["ConnectionStrings__SqlServer"] =
                 GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_RUNTIME_CONNECTION"),
-            ["ConnectionStrings__SqlServerMigrations"] =
-                GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION"),
+            ["ConnectionStrings__ChildrenDomainEventHub"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_EVENTHUBS_CONNECTION_STRING"),
+            ["ConnectionStrings__ChildrenDomainCheckpointBlob"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_BLOB_CONNECTION_STRING"),
+            ["Parameters__mufloneSnapshotSize"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_SNAPSHOT_SIZE"),
+            ["Parameters__mufloneEventHubName"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_EVENT_HUB_NAME"),
+            ["Parameters__mufloneEventHubConsumerGroup"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_EVENT_HUB_CONSUMER_GROUP"),
+            ["Parameters__mufloneBlobContainerName"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_BLOB_CONTAINER_NAME"),
             ["ConnectionStrings__ChildrenTestProbe"] =
                 GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_PROBE_CONNECTION")
         };
         if (!IsSantaClausLiveIntegrationEnabled)
         {
             environment["CHILDREN_TEST_EXCLUDE_SANTACLAUS"] = "true";
+        }
+        else
+        {
+            environment["CHILDREN_TEST_EXCLUDE_SANTACLAUS"] = "false";
+            environment["ConnectionStrings__SqlServerMigrations"] =
+                GetRequiredEnvironmentVariable("CHILDREN_TEST_SQL_MIGRATIONS_CONNECTION");
         }
 
         if (IsStreamingAdapterTestEnabled)

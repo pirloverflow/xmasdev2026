@@ -21,12 +21,7 @@ public sealed class AspireFixture : IAsyncLifetime
 
     public bool StreamingAdapterEnabled => AspireCli.IsStreamingAdapterTestEnabled;
 
-    public Task InitializeAsync() => InitializeCoreAsync(expectMigrationFailure: false);
-
-    public Task InitializeWithMigrationFailureAsync() =>
-        InitializeCoreAsync(expectMigrationFailure: true);
-
-    private async Task InitializeCoreAsync(bool expectMigrationFailure)
+    public async Task InitializeAsync()
     {
         AspireCli.ValidateAzureTestEnvironment();
         var repositoryRoot = FindRepositoryRoot();
@@ -41,12 +36,8 @@ public sealed class AspireFixture : IAsyncLifetime
                 "src",
                 "Pirloverflow.SaaS.AppHost",
                 "apphost.cs");
+            IsolateUserSecrets(appHostPath);
             AddDatabaseProbe(appHostPath);
-            if (expectMigrationFailure)
-            {
-                BreakMigration(appHostPath);
-            }
-
             _cli = new AspireCli(_snapshotRoot, appHostPath);
             using var timeout = new CancellationTokenSource(ReadinessTimeout);
 
@@ -76,24 +67,6 @@ public sealed class AspireFixture : IAsyncLifetime
             await _cli.VerifyAzureContextAsync(timeout.Token);
             _ownsAppHost = true;
             await _cli.StartAsync(timeout.Token);
-            if (expectMigrationFailure)
-            {
-                if (!await _cli.WaitForFailureAsync("children-webapi", ReadinessTimeout, timeout.Token))
-                {
-                    throw new InvalidOperationException("The Web API unexpectedly started with an invalid migrations context.");
-                }
-
-                using var description = JsonDocument.Parse(await _cli.DescribeAsync(timeout.Token));
-                if (!(HasResourceState(description.RootElement, "children-migrations", "Exited")
-                        || HasResourceState(description.RootElement, "children-migrations", "FailedToStart"))
-                    || !HasResourceState(description.RootElement, "children-webapi", "FailedToStart"))
-                {
-                    throw new InvalidOperationException("The invalid migrations context did not block Web API readiness.");
-                }
-
-                return;
-            }
-
             await WaitForResourceAsync("children-webapi", timeout.Token);
             await WaitForResourceAsync("children-web", timeout.Token);
             await WaitForResourceAsync("children-test-probe", timeout.Token);
@@ -272,28 +245,6 @@ public sealed class AspireFixture : IAsyncLifetime
                 && property.Value.GetString() is { } name
                 && name.StartsWith("santaclaus-", StringComparison.OrdinalIgnoreCase)));
 
-    private static bool HasResourceState(JsonElement document, string resourceName, string expectedState) =>
-        document.TryGetProperty("resources", out var resources)
-        && resources.ValueKind == JsonValueKind.Array
-        && resources.EnumerateArray().Any(resource =>
-            HasResourceName(resource, resourceName)
-            && resource.TryGetProperty("state", out var state)
-            && state.ValueKind == JsonValueKind.String
-            && state.GetString() == expectedState);
-
-    private static void BreakMigration(string appHostPath)
-    {
-        const string contextName = "Pirloverflow.SaaS.Children.Infrastructure.ChildrenDbContext";
-        const string invalidContextName = "Pirloverflow.SaaS.Children.Infrastructure.MissingDbContext";
-        var source = File.ReadAllText(appHostPath);
-        if (!source.Contains(contextName, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("The configured migrations context was not found in the AppHost.");
-        }
-
-        File.WriteAllText(appHostPath, source.Replace(contextName, invalidContextName, StringComparison.Ordinal));
-    }
-
     private static void AddDatabaseProbe(string appHostPath)
     {
         const string marker = "builder.Build().Run();";
@@ -304,7 +255,6 @@ public sealed class AspireFixture : IAsyncLifetime
                     "children-test-probe",
                 @"..\..\tests\Children\DatabaseProbe\DatabaseProbe.csproj")
                 .WithReference(childrenTestProbeSqlConnection, "SqlServer")
-                .WaitForCompletion(childrenMigrations)
                 .WithHttpEndpoint()
                 .WithExternalHttpEndpoints();
 
@@ -318,6 +268,33 @@ public sealed class AspireFixture : IAsyncLifetime
         }
 
         File.WriteAllText(appHostPath, source.Replace(marker, addition, StringComparison.Ordinal));
+    }
+
+    private void IsolateUserSecrets(string appHostPath)
+    {
+        var source = File.ReadAllText(appHostPath);
+        File.WriteAllText(appHostPath, IsolateUserSecrets(source, _instanceId));
+    }
+
+    internal static string IsolateUserSecrets(string source, string instanceId)
+    {
+        const string prefix = "#:property UserSecretsId=";
+        var lines = source.Split('\n');
+        var matches = lines.Count(line => line.StartsWith(prefix, StringComparison.Ordinal));
+        if (matches != 1)
+        {
+            throw new InvalidOperationException("The AppHost must declare exactly one UserSecretsId.");
+        }
+
+        for (var index = 0; index < lines.Length; index++)
+        {
+            if (lines[index].StartsWith(prefix, StringComparison.Ordinal))
+            {
+                lines[index] = prefix + "children-test-" + instanceId + (lines[index].EndsWith('\r') ? "\r" : "");
+            }
+        }
+
+        return string.Join('\n', lines);
     }
 
     private static void CopyBuildInputs(string repositoryRoot, string snapshotRoot)

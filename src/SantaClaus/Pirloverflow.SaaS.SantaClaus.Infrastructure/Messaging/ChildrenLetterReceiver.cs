@@ -187,7 +187,6 @@ public sealed class ChildrenLetterReceiver(
             registration.LetterId,
             registration.RequestId,
             registration.ChildReference,
-            registration.SeasonYear,
             registration.ChildName,
             registration.ChildEmail,
             registration.OriginalText,

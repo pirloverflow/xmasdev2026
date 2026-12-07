@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text;
 using Json.Schema;
 using Pirloverflow.SaaS.Children.IntegrationEvents;
-using Pirloverflow.SaaS.Children.Infrastructure.Serialization;
+using Pirloverflow.SaaS.SantaClaus.Infrastructure.Messaging;
 
 namespace Pirloverflow.SaaS.SantaClaus.ContractTests;
 
@@ -31,26 +32,19 @@ public sealed class ChildrenSubmissionContractTests
     }
 
     [Fact]
-    public void Children_v2_serializer_emits_a_schema_valid_cloud_event()
+    public void Published_children_v2_example_is_accepted_by_the_reader()
     {
-        var submitted = new ChildrenLetterSubmittedV2(
-            Guid.NewGuid(),
-            DateTimeOffset.UtcNow,
-            new ChildrenRegistrationV2(
-                Guid.NewGuid(),
-                Guid.NewGuid(),
-                Guid.NewGuid(),
-                2026,
-                "Synthetic",
-                "child@example.invalid",
-                "Original letter",
-                [new RegisteredWishV2(Guid.NewGuid(), 1, "A train", "two?")]));
-        var serialized = new ChildrenIntegrationEventSerializer().Serialize(submitted);
-        using var document = JsonDocument.Parse(serialized.PayloadUtf8);
+        var examplesText = File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory, "Contracts", "integration-events.examples.json"));
+        var examples = JsonNode.Parse(examplesText)!.AsArray();
+        var example = examples.Single(node =>
+            node?["type"]?.GetValue<string>() == ChildrenLetterSubmittedV2.EventType)!;
 
-        var result = ContractSchema.Value.Evaluate(document.RootElement);
+        var result = new ChildrenCloudEventReader().Read(Encoding.UTF8.GetBytes(example.ToJsonString()));
 
-        Assert.True(result.IsValid, result.ToString());
+        Assert.Equal(Guid.Parse(example["id"]!.GetValue<string>()), result.EventId);
+        Assert.Equal(Guid.Parse(example["data"]!["letterId"]!.GetValue<string>()), result.Registration.LetterId);
+        Assert.Single(result.Registration.Wishes);
     }
 
     [Fact]

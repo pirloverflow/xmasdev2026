@@ -1,12 +1,14 @@
 <!--
 Sync Impact Report
-Version change: 1.0.0 -> 1.0.1 (project naming alignment with AppHost)
-Modified principles: none; project and assembly references use Pirloverflow.SaaS.
+Version change: 3.0.0 -> 4.0.0 (fresh-environment Children demo exception)
+Modified principles: DB-003b; plan and task persistence rules.
 Added sections: none.
 Removed sections: none.
 Follow-up TODOs: confirm the original ratification date (not recorded in the source).
-Existing module boundaries and persistence rules are unchanged.
-Other architecture memories are not modified by this amendment.
+Affected artifacts: feature 005 plan and tasks.
+Existing module boundaries, SQL Server and EF Core requirements are unchanged.
+Feature 005 starts in an empty dedicated environment without data transition;
+other workflows retain their transition guarantees.
 -->
 
 # Pirloverflow.SaaS Constitution
@@ -17,8 +19,9 @@ Other architecture memories are not modified by this amendment.
 
 The application has two business modules: `Children` and `SantaClaus`.
 `Children` MUST allow a child to send a Christmas letter to Santa Claus and MUST own
-the submission of that letter. A submitted letter MUST be published as an integration
-event containing the information SantaClaus needs to read it.
+the submission of that letter. An admitted submitted letter MUST be published as an
+integration event containing the information SantaClaus needs to read it, except for
+the best-effort Children demonstration explicitly authorized by DB-003b.
 Children MUST NOT own or initiate gift production.
 
 ### II. SantaClaus owns letter reading and gift production
@@ -126,7 +129,8 @@ All application database access MUST go through Entity Framework Core against SQ
   persistence.
 - Do not introduce Dapper, NHibernate, raw `SqlCommand`/ADO.NET data access, or a second ORM.
 - Raw SQL is allowed only through EF Core's own facilities (`FromSql`, `ExecuteSql`,
-  migration SQL) and only where a set-based operation or migration genuinely needs it.
+  migration SQL) and only where a set-based operation or migration genuinely needs it,
+  except for the package-provided Children event-store bootstrap under DB-003b.
 
 The provider MUST be `Microsoft.EntityFrameworkCore.SqlServer`. Its package version MUST
 be managed centrally in `src\Directory.Packages.props`, like other dependencies.
@@ -135,8 +139,8 @@ be managed centrally in `src\Directory.Packages.props`, like other dependencies.
 
 ### DB-003 — DbContext per module, owned by Infrastructure
 
-Each persisting business module MUST own one `DbContext`, defined in its Infrastructure
-project:
+Except for the Children Muflone event store under DB-003b, each persisting business
+module MUST own one `DbContext`, defined in its Infrastructure project:
 
 ```text
 src/<ModuleName>/Pirloverflow.SaaS.<ModuleName>.Infrastructure/
@@ -147,7 +151,8 @@ src/<ModuleName>/Pirloverflow.SaaS.<ModuleName>.Infrastructure/
 
 Rules:
 
-- Modules MUST NOT share a `DbContext`.
+- Modules MUST NOT share a `DbContext`; DB-003b permits a package-provided context
+  dedicated to the Children event store.
 - A module's `DbContext` MUST NOT map entities owned by another module.
 - Entity mapping MUST live in `IEntityTypeConfiguration<T>` classes, not in data
   annotations on Domain types or inline in `OnModelCreating` beyond applying configurations.
@@ -157,9 +162,10 @@ Rules:
 ### DB-003a - Migrations are centralized in a dedicated migrations project
 
 *(Amendment, feature `008-consolidate-migrations`; promoted from opt-in to mandatory default
-alongside DB-005.)* A module still owns its `DbContext` and its `IEntityTypeConfiguration<T>`
-classes in its own Infrastructure project. The **generated migration files** for every module are
-hosted together in a single dedicated migrations project, `Pirloverflow.SaaS.Migrations`, under the
+alongside DB-005.)* Except for the Children event store under DB-003b, a module still owns its
+`DbContext` and its `IEntityTypeConfiguration<T>` classes in its own Infrastructure
+project. The **generated migration files** for module-owned contexts are hosted together
+in a single dedicated migrations project, `Pirloverflow.SaaS.Migrations`, under the
 `/80 Infrastructure` solution folder, instead of in each module's own
 `Infrastructure/Migrations/` folder.
 
@@ -177,14 +183,53 @@ Rules:
   ```
 
 - `Pirloverflow.SaaS.Migrations` MUST NOT reference `Pirloverflow.SaaS.EventStore.SqlPersistence` and MUST
-  NOT contain any `EventStoreContext` migration. The event store keeps its own migrations
-  in its own project, on its own history, applied by its own command (see DB-007).
+  NOT contain any `EventStoreContext` migration. The event store of that separate project keeps
+  its own migrations and history. The Muflone package bootstrap authorized for Children is
+  governed by DB-003b and does not require a separate Muflone migration project.
 - `Pirloverflow.SaaS.Migrations` MUST NOT contain `DbContext` or `IEntityTypeConfiguration<T>` types —
   those stay in the owning module's Infrastructure project (this rule, first paragraph).
 - This is the mandatory default for every module, including a brand-new module: a plan MUST NOT
-  place generated migrations back inside a module's own `Infrastructure/Migrations/` folder. Any
-  exception (a module kept on its own migration history) requires an explicit, documented
-  architecture decision recorded here, not a silent per-plan choice.
+  place generated migrations back inside a module's own `Infrastructure/Migrations/` folder.
+  The only exception authorized here is the Children Muflone event-store bootstrap in DB-003b;
+  other exceptions require an explicit amendment.
+
+### DB-003b — Children Muflone event-store exception
+
+For the Children letter-registration event store, the module MAY use
+`Muflone.Persistence.Sql` repository and registration APIs directly, including the
+package-provided `EventStoreContext` and `AddEventstoreSqlPersistence(..., ensureSchema: true)`.
+The package context is dedicated to Children; it MUST NOT be shared with SantaClaus or
+access SantaClaus-owned tables. Children is not required to define `ChildrenDbContext`
+solely to persist those events.
+
+The package's schema bootstrap MAY create its own event-store tables at startup without
+central EF migrations. This exception is limited to the package's event-store schema:
+any other Children persistence MUST still comply with DB-003, DB-003a and DB-006.
+If Children needs a separate module-owned context for other persisted state, it MAY
+coexist with the dedicated Muflone context, without sharing either context across modules.
+The exception does not authorize an additional database engine, ORM, or unrestricted
+runtime schema changes.
+
+Plans MUST verify the actual package APIs, dependency injection, configuration,
+schema ownership and database permissions. Except for the fresh-environment
+demonstration below, they MUST provide a non-destructive transition for existing
+event history and operational data and preserve event identity. Plans MUST include
+tests for the package's real behavior.
+Startup MUST fail explicitly if required schema or permissions are unavailable; it
+MUST NOT report readiness before required initialization completes.
+
+For the synthetic-data demonstration in feature `005-analyze-letter-events` only,
+the maintainer authorizes best-effort processing: registration retries MAY create
+distinct events, and analysis and integration-event delivery MAY be lost after a
+failure without automatic recovery. Persistent analysis jobs and an outbox are not
+required for this demonstration. Confirmed registration facts MUST remain durable,
+and detected failures MUST be observable without exposing sensitive content.
+SantaClaus MUST still tolerate duplicate deliveries without duplicating received
+letters or gift-production effects. Other features do not inherit this exception.
+The demonstration MUST use a dedicated, initially empty environment. It does not
+require migration or transition checks for previous data or jobs. This exception
+does not authorize deleting or modifying existing databases or resources. Any use
+of existing data remains subject to the non-destructive transition requirement.
 
 ---
 
@@ -228,27 +273,29 @@ Rules:
 
 - Every table a module owns MUST live in `dbo` (set as the default schema of the
   module's `DbContext`).
-- Each module owns exactly one `DbContext`, used to read and write that module's own entities
-  (DB-003). Writes to a table always go through the `DbContext` of the module that owns it.
+- Each module owns one `DbContext`, used to read and write that module's own entities
+  (DB-003), except for the dedicated Children Muflone event-store context under DB-003b.
+  Writes to a table always go through a context dedicated to the module that owns it.
 - A module's `DbContext` MUST NOT read or write tables owned by another module.
   SantaClaus stores its own received-letter representation from integration events;
   it MUST NOT map or query Children-owned tables, even read-only.
 - No foreign keys across module-owned tables. Cross-module references are stored as strongly
   typed ID values (per AR-005 / AR-017), not as database-enforced relationships into another
   module's tables. Cross-module information is resolved exclusively through events.
-- EF Core migrations for every module's `DbContext` are managed together in the single
+- EF Core migrations for module-owned contexts are managed together in the single
   dedicated project `Pirloverflow.SaaS.Migrations` (DB-003a), not scattered across per-module
-  `Infrastructure/Migrations/` folders.
+  `Infrastructure/Migrations/` folders. DB-003b governs package-owned bootstrap.
 
 ---
 
 ### DB-006 — Migrations are the only way to change the schema
 
 - Every schema change is an EF Core migration, hosted in the centralized `Pirloverflow.SaaS.Migrations`
-  project per DB-003a (a module's own `Infrastructure/Migrations/` folder is not used unless an
-  explicit architecture decision exempts that module).
-- No hand-applied SQL scripts outside the migration pipeline, and no
-  `EnsureCreated()` in production code paths.
+  project per DB-003a, except the package-provided Children event-store bootstrap authorized in
+  DB-003b.
+- No hand-applied SQL scripts outside the migration pipeline, and no EF Core
+  `Database.EnsureCreated()` in production code paths. The package bootstrap in
+  DB-003b is the only authorized runtime schema-creation exception.
 - Migration application strategy (at host startup or via deployment pipeline) is decided per
   environment. Plans and tasks MUST include migration work when they change persisted state.
 - Migrations MUST be EF Core-generated, checked in, deterministic and reviewable, with one
@@ -290,7 +337,9 @@ SQL Server does not weaken the event-only integration boundary:
 - Connection strings are owned by the REST host configuration
   (`appsettings.json` / environment), never hard-coded in module code.
 - The canonical connection string name is `SqlServer`; modules read it through
-  `IConfiguration` inside their `InfrastructureHelper` registration.
+  `IConfiguration` inside their Infrastructure registration. For DB-003b, the host
+  MAY supply the same Children database connection through the configuration key
+  required by the Muflone package; credentials MUST remain outside source control.
 - Modules share one SQL Server database (shared schema, isolated ownership per DB-005) unless an explicit
   architecture decision splits a module into its own database.
 - Secrets (credentials) never live in the repository; use environment variables or the
@@ -337,8 +386,12 @@ They MUST NOT introduce project references between Children and SantaClaus.
 A generated plan that touches persistence must:
 
 - name SQL Server 2025 and EF Core as the persistence stack (citing this file);
-- place the `DbContext` and entity configurations in the owning module's Infrastructure
-  project, and generated migrations in `Pirloverflow.SaaS.Migrations` (DB-003, DB-003a);
+- place the module-owned `DbContext` and entity configurations in Infrastructure and
+  generated migrations in `Pirloverflow.SaaS.Migrations` (DB-003, DB-003a), except
+  for the Children Muflone event store under DB-003b;
+- for DB-003b, document package configuration and bootstrap, context ownership,
+  permissions, idempotency, recovery and verification; document the non-destructive
+  transition except for the fresh-environment demonstration authorized by DB-003b;
 - declare the module schema (DB-005);
 - keep Domain persistence-ignorant (DB-004);
 - not introduce any other database engine or ORM (DB-001, DB-002).
@@ -352,7 +405,7 @@ and starting gift production when those behaviors are in scope. Architecture che
 MUST reject direct references and cross-module database access. Integration tests MUST
 cover event-contract compatibility and duplicate delivery without duplicated effects.
 
-Expected persistence tasks in a task list include:
+Expected persistence tasks for module-owned contexts include:
 
 ```markdown
 - [ ] Add `Microsoft.EntityFrameworkCore.SqlServer` version to `src/Directory.Packages.props`.
@@ -366,6 +419,10 @@ Expected persistence tasks in a task list include:
 ```
 
 Do not generate tasks that add MongoDB collections, EventStoreDB streams, or a second ORM.
+For DB-003b, tasks MUST instead include the exception-specific verification and,
+except for its fresh-environment demonstration, the non-destructive transition
+required by that rule; do not require a separate `ChildrenDbContext` solely for
+the Muflone event store.
 
 ---
 
@@ -374,15 +431,15 @@ Do not generate tasks that add MongoDB collections, EventStoreDB streams, or a s
 A database guard must check that:
 
 - no project references a database driver other than the EF Core SQL Server provider;
-- no `DbContext` lives outside a module's Infrastructure project (DB-003a: migration *files* live
-  in the centralized `Pirloverflow.SaaS.Migrations` project by default; the `DbContext` itself never
-  does);
+- no application-owned `DbContext` lives outside a module's Infrastructure project;
+  DB-003b permits the package-provided context dedicated to the Children event store;
 - no `DbContext` reads or writes another module's tables (DB-005);
 - Children and SantaClaus have no direct project, assembly, or runtime dependencies on
   one another, and communicate exclusively through integration events;
 - Domain projects do not reference `Microsoft.EntityFrameworkCore` or
   `Microsoft.Data.SqlClient`;
-- every persisted-state change comes with an EF Core migration;
+- every persisted-state schema change comes with an EF Core migration, except the
+  package-provided Children event-store bootstrap under DB-003b;
 - persisted event-history tables are written append-only;
 - tests certifying persistence use real SQL Server, not the InMemory provider;
 - the centralized migrations project does not reference, and does not contain migrations
@@ -419,7 +476,7 @@ DB-002 — Entity Framework Core is the only ORM.
 
 ### Final Persistence Principle
 
-One engine, one ORM, one place per module.
+One engine, one ORM, and isolated ownership per module.
 
 ```text
 Every byte Pirloverflow.SaaS persists lives in SQL Server 2025,
@@ -445,4 +502,4 @@ The temporary Sync Impact Report MUST be removed before committing the amendment
 
 TODO(RATIFICATION_DATE): Confirm the original adoption date; the previous file did not record it.
 
-**Version**: 1.0.1 | **Ratified**: TODO(RATIFICATION_DATE) | **Last Amended**: 2026-11-10
+**Version**: 4.0.0 | **Ratified**: TODO(RATIFICATION_DATE) | **Last Amended**: 2026-12-07

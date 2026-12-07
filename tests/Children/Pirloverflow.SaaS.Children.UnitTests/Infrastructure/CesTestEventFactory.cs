@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Pirloverflow.SaaS.Children.Infrastructure.Messaging.Ces;
-using Pirloverflow.SaaS.Children.Infrastructure.Serialization;
 using Pirloverflow.SaaS.Children.IntegrationEvents;
 
 namespace Pirloverflow.SaaS.Children.UnitTests.Infrastructure;
@@ -33,8 +32,22 @@ internal static class CesTestEventFactory
                     new RegisteredWishV2(Guid.NewGuid(), 1, "due trenini", "due"),
                     new RegisteredWishV2(Guid.NewGuid(), 2, "un libro", "un")
                 ]));
-        var payloadBytes = new ChildrenIntegrationEventSerializer().Serialize(integrationEvent).PayloadUtf8;
-        var payloadJson = Encoding.UTF8.GetString(payloadBytes.Span);
+        var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            specversion = "1.0",
+            id = eventId,
+            source = ChildrenLetterSubmittedV2.Source,
+            type = ChildrenLetterSubmittedV2.EventType,
+            subject = $"letters/{letterId:D}",
+            time = integrationEvent.OccurredAtUtc,
+            datacontenttype = "application/json",
+            correlationid = letterId,
+            causationid = requestId,
+            traceparent = (string?)null,
+            tracestate = (string?)null,
+            data = integrationEvent.Data
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var payloadJson = Encoding.UTF8.GetString(payloadBytes);
         var current = JsonSerializer.Serialize(new
         {
             EventId = eventId,

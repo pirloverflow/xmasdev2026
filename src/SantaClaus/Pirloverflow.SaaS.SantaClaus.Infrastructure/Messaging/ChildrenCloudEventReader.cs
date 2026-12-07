@@ -26,7 +26,12 @@ public sealed class ChildrenCloudEventReader
             RequireString(root, "specversion", "1.0");
             var eventId = RequireGuid(root, "id");
             RequireString(root, "source", ChildrenLetterSubmittedV2.Source);
-            RequireString(root, "type", ChildrenLetterSubmittedV2.EventType);
+            var eventType = RequireNonblank(root, "type");
+            var isLegacySchema = eventType == ChildrenLetterSubmittedV2.EventType;
+            if (!isLegacySchema && eventType != ChildrenLetterSubmittedV3.EventType)
+            {
+                throw Invalid("invalid_cloud_event");
+            }
 
             var registration = root.GetProperty("data");
             EnsureOnlyProperties(
@@ -35,8 +40,10 @@ public sealed class ChildrenCloudEventReader
                     "correlationid", "causationid", "traceparent", "tracestate", "data"]);
             EnsureOnlyProperties(
                 registration,
-                ["letterId", "requestId", "childReference", "seasonYear", "childName", "childEmail",
-                    "originalText", "wishes"]);
+                isLegacySchema
+                    ? ["letterId", "requestId", "childReference", "seasonYear", "childName", "childEmail",
+                        "originalText", "wishes"]
+                    : ["letterId", "requestId", "childReference", "childName", "childEmail", "originalText", "wishes"]);
             var letterId = RequireGuid(registration, "letterId");
             var requestId = RequireGuid(registration, "requestId");
             var childReference = RequireGuid(registration, "childReference");
@@ -55,10 +62,13 @@ public sealed class ChildrenCloudEventReader
                 throw Invalid("invalid_trace_context");
             }
 
-            var seasonYear = RequireInt32(registration, "seasonYear");
-            if (seasonYear is < 1 or > 9999)
+            if (isLegacySchema)
             {
-                throw Invalid("invalid_registration");
+                var legacySeasonYear = RequireInt32(registration, "seasonYear");
+                if (legacySeasonYear is < 1 or > 9999)
+                {
+                    throw Invalid("invalid_registration");
+                }
             }
 
             var childName = RequireNonblank(registration, "childName");
@@ -91,11 +101,10 @@ public sealed class ChildrenCloudEventReader
                 throw Invalid("invalid_registration");
             }
 
-            var data = new ChildrenRegistrationV2(
+            var data = new ChildrenRegistrationV3(
                 letterId,
                 requestId,
                 childReference,
-                seasonYear,
                 childName,
                 childEmail,
                 originalText,
@@ -105,7 +114,7 @@ public sealed class ChildrenCloudEventReader
                 specversion = "1.0",
                 id = eventId,
                 source = ChildrenLetterSubmittedV2.Source,
-                type = ChildrenLetterSubmittedV2.EventType,
+                type = eventType,
                 subject = $"letters/{letterId:D}",
                 time = occurredAtUtc,
                 datacontenttype = "application/json",
@@ -268,7 +277,7 @@ public sealed class ChildrenCloudEventReader
 public sealed record ParsedChildrenLetter(
     Guid EventId,
     DateTimeOffset OccurredAtUtc,
-    ChildrenRegistrationV2 Registration,
+    ChildrenRegistrationV3 Registration,
     string? TraceParent,
     string? TraceState,
     string RegistrationHash,

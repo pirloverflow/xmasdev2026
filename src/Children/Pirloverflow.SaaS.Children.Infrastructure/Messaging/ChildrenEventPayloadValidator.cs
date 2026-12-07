@@ -14,6 +14,7 @@ public static class ChildrenEventPayloadValidator
         {
             "children.letter-submitted.v1" => IsValidV1(integrationEvent),
             "children.letter-submitted.v2" => IsValidV2(integrationEvent),
+            "children.letter-submitted.v3" => IsValidV3(integrationEvent),
             _ => false
         };
     }
@@ -93,7 +94,7 @@ public static class ChildrenEventPayloadValidator
                 || traceState != integrationEvent.TraceState
                 || (traceParent is not null && !System.Diagnostics.ActivityContext.TryParse(traceParent, traceState, out _))
                 || !TryGetProperty(root, "data", JsonValueKind.Object, out var data)
-                || !IsValidRegistration(data, integrationEvent.LetterId, integrationEvent.RequestId))
+                || !IsValidRegistration(data, integrationEvent.LetterId, integrationEvent.RequestId, requireSeasonYear: true))
             {
                 return false;
             }
@@ -106,26 +107,85 @@ public static class ChildrenEventPayloadValidator
         }
     }
 
-    private static bool IsValidRegistration(JsonElement data, Guid expectedLetterId, Guid expectedRequestId)
+    private static bool IsValidV3(IntegrationEventRecord integrationEvent)
     {
-        if (!HasOnlyProperties(
-                data,
-                "letterId",
-                "requestId",
-                "childReference",
-                "seasonYear",
-                "childName",
-                "childEmail",
-                "originalText",
-                "wishes")
+        try
+        {
+            using var document = JsonDocument.Parse(integrationEvent.PayloadUtf8);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !HasOnlyProperties(
+                    root,
+                    "specversion",
+                    "id",
+                    "source",
+                    "type",
+                    "subject",
+                    "time",
+                    "datacontenttype",
+                    "correlationid",
+                    "causationid",
+                    "traceparent",
+                    "tracestate",
+                    "data")
+                || !TryGetString(root, "specversion", out var specVersion)
+                || specVersion != "1.0"
+                || !TryGetGuid(root, "id", out var eventId)
+                || eventId != integrationEvent.EventId
+                || !TryGetString(root, "source", out var source)
+                || source != Source
+                || !TryGetString(root, "type", out var eventType)
+                || eventType != integrationEvent.EventType
+                || !TryGetString(root, "subject", out var subject)
+                || !TryGetDateTimeOffset(root, "time", out var occurredAt)
+                || occurredAt != integrationEvent.OccurredAtUtc
+                || occurredAt.Offset != TimeSpan.Zero
+                || integrationEvent.OccurredAtUtc.Offset != TimeSpan.Zero
+                || !TryGetString(root, "datacontenttype", out var dataContentType)
+                || dataContentType != "application/json"
+                || !TryGetGuid(root, "correlationid", out var correlationId)
+                || correlationId != integrationEvent.LetterId
+                || !TryGetGuid(root, "causationid", out var causationId)
+                || causationId != integrationEvent.RequestId
+                || subject != $"letters/{integrationEvent.LetterId:D}"
+                || !TryGetOptionalString(root, "traceparent", out var traceParent)
+                || !TryGetOptionalString(root, "tracestate", out var traceState)
+                || traceParent != integrationEvent.TraceParent
+                || traceState != integrationEvent.TraceState
+                || (traceParent is not null && !System.Diagnostics.ActivityContext.TryParse(traceParent, traceState, out _))
+                || !TryGetProperty(root, "data", JsonValueKind.Object, out var data)
+                || !IsValidRegistration(data, integrationEvent.LetterId, integrationEvent.RequestId, requireSeasonYear: false))
+            {
+                return false;
+            }
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsValidRegistration(
+        JsonElement data,
+        Guid expectedLetterId,
+        Guid expectedRequestId,
+        bool requireSeasonYear)
+    {
+        var allowedProperties = requireSeasonYear
+            ? new[] { "letterId", "requestId", "childReference", "seasonYear", "childName", "childEmail", "originalText", "wishes" }
+            : new[] { "letterId", "requestId", "childReference", "childName", "childEmail", "originalText", "wishes" };
+        if (!HasOnlyProperties(data, allowedProperties)
             || !TryGetGuid(data, "letterId", out var letterId)
             || letterId != expectedLetterId
             || !TryGetGuid(data, "requestId", out var requestId)
             || requestId != expectedRequestId
             || !TryGetGuid(data, "childReference", out var childReference)
             || childReference == Guid.Empty
-            || !TryGetInt32(data, "seasonYear", out var seasonYear)
-            || seasonYear is < 1 or > 9999
+            || (requireSeasonYear
+                && (!TryGetInt32(data, "seasonYear", out var seasonYear)
+                    || seasonYear is < 1 or > 9999))
             || !TryGetNonBlankString(data, "childName", out _)
             || !TryGetNonBlankString(data, "childEmail", out _)
             || !TryGetNonBlankString(data, "originalText", out _)
