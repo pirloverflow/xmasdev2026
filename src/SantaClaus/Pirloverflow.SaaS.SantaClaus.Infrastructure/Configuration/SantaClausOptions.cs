@@ -95,15 +95,32 @@ public sealed class SantaClausOptionsValidator(IConfiguration configuration) : I
     public ValidateOptionsResult Validate(string? name, SantaClausOptions options)
     {
         var failures = new List<string>();
-        if (options.Intake.Transport is not ("EventHubs" or "ServiceBus"))
+        if (options.Intake.Transport is not ("EventHubs" or "ServiceBus" or "MufloneServiceBus"))
         {
-            failures.Add("SantaClaus:Intake:Transport must be EventHubs or ServiceBus.");
+            failures.Add("SantaClaus:Intake:Transport must be EventHubs, ServiceBus, or MufloneServiceBus.");
         }
         if (options.Intake.Transport == "ServiceBus"
             && (string.IsNullOrWhiteSpace(options.Intake.QueueName)
                 || string.IsNullOrWhiteSpace(configuration.GetConnectionString("ChildrenIntakeServiceBus"))))
         {
             failures.Add("Service Bus intake requires a queue name and ConnectionStrings:ChildrenIntakeServiceBus.");
+        }
+        var mufloneServiceBusEnabled = configuration.GetValue<bool>("Muflone:ServiceBus:Enabled");
+        if (options.Intake.Transport == "MufloneServiceBus")
+        {
+            if (!mufloneServiceBusEnabled)
+            {
+                failures.Add("MufloneServiceBus intake requires Muflone:ServiceBus:Enabled=true.");
+            }
+            if (string.IsNullOrWhiteSpace(configuration["Muflone:ServiceBus:ConnectionString"])
+                || string.IsNullOrWhiteSpace(configuration["Muflone:ServiceBus:ClientId"]))
+            {
+                failures.Add("MufloneServiceBus intake requires Muflone:ServiceBus:ConnectionString and ClientId.");
+            }
+        }
+        else if (mufloneServiceBusEnabled)
+        {
+            failures.Add("Muflone:ServiceBus:Enabled can be true only when SantaClaus:Intake:Transport is MufloneServiceBus.");
         }
         ValidateRetry(options.Evaluation.Retry, "SantaClaus:Evaluation:Retry", failures);
         ValidateRetry(options.Outbox.Retry, "SantaClaus:Outbox:Retry", failures);

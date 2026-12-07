@@ -835,6 +835,10 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.AspNetCore.Authentication.JwtBearer": "[11.0.0, )",
+          "Muflone": "[10.2.2, )",
+          "Muflone.Transport.Azure": "[10.0.0, )",
+          "Newtonsoft.Json": "[13.0.4, )",
+          "Pirloverflow.SaaS.Children.MufloneIntegrationEvents": "[1.0.0, )",
           "Pirloverflow.SaaS.SantaClaus.Application": "[1.0.0, )",
           "Pirloverflow.SaaS.SantaClaus.Contracts": "[1.0.0, )",
           "Pirloverflow.SaaS.SantaClaus.Infrastructure": "[1.0.0, )",

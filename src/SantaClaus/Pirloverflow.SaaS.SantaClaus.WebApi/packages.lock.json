@@ -11,6 +11,33 @@
           "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.19.2"
         }
       },
+      "Muflone": {
+        "type": "Direct",
+        "requested": "[10.2.2, )",
+        "resolved": "10.2.2",
+        "contentHash": "IGatNXEOjNGOeJ9UEntnEOkqR+0/JH8KTWYE4nLGQZYzTbM+l7hqHfFV6ZbucY5g3XT8wJjB6Rqpsy/zcNFUtQ==",
+        "dependencies": {
+          "NewId": "4.0.1",
+          "Newtonsoft.Json": "13.0.4",
+          "OpenTelemetry.Api": "1.15.3"
+        }
+      },
+      "Muflone.Transport.Azure": {
+        "type": "Direct",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "1rXISC6MSOs7aQIii900Zj1hiYJtse6LPMfP7R4K7MxPMT6ReTJpT6mw4216KU1TVYceu3kfPBsEKoTUXSwiqw==",
+        "dependencies": {
+          "Azure.Messaging.ServiceBus": "7.20.1",
+          "Muflone": "10.2.2"
+        }
+      },
+      "Newtonsoft.Json": {
+        "type": "Direct",
+        "requested": "[13.0.4, )",
+        "resolved": "13.0.4",
+        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
+      },
       "Apache.Arrow": {
         "type": "Transitive",
         "resolved": "22.1.0",
@@ -342,6 +369,13 @@
       "pirloverflow.saas.children.integrationevents": {
         "type": "Project"
       },
+      "pirloverflow.saas.children.mufloneintegrationevents": {
+        "type": "Project",
+        "dependencies": {
+          "Muflone": "[10.2.2, )",
+          "Pirloverflow.SaaS.Children.IntegrationEvents": "[1.0.0, )"
+        }
+      },
       "pirloverflow.saas.santaclaus.application": {
         "type": "Project",
         "dependencies": {
@@ -468,23 +502,6 @@
         "dependencies": {
           "Microsoft.Extensions.ServiceDiscovery.Abstractions": "10.11.0"
         }
-      },
-      "Muflone": {
-        "type": "CentralTransitive",
-        "requested": "[10.2.2, )",
-        "resolved": "10.2.2",
-        "contentHash": "IGatNXEOjNGOeJ9UEntnEOkqR+0/JH8KTWYE4nLGQZYzTbM+l7hqHfFV6ZbucY5g3XT8wJjB6Rqpsy/zcNFUtQ==",
-        "dependencies": {
-          "NewId": "4.0.1",
-          "Newtonsoft.Json": "13.0.4",
-          "OpenTelemetry.Api": "1.15.3"
-        }
-      },
-      "Newtonsoft.Json": {
-        "type": "CentralTransitive",
-        "requested": "[13.0.4, )",
-        "resolved": "13.0.4",
-        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
       },
       "OpenTelemetry.Exporter.OpenTelemetryProtocol": {
         "type": "CentralTransitive",

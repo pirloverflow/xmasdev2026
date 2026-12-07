@@ -203,7 +203,9 @@ public sealed class ChildrenLetterReceiver(
             options.Value.EventHubsNamespace,
             options.Value.Intake.EventHubName,
             args.Partition.PartitionId,
-            args.Data.SequenceNumber);
+            args.Data.SequenceNumber,
+            parsed.RegistrationVersion,
+            parsed.EventType);
 
         var result = IntakeReceiptResult.Received;
         await RetrySqlUntilCommittedAsync(

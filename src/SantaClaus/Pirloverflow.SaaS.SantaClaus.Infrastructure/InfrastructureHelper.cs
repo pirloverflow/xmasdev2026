@@ -37,18 +37,23 @@ public static class InfrastructureHelper
         services.AddSingleton<ChildrenCloudEventReader>();
         services.AddScoped<IIntakeStore, LetterCaseStore>();
         services.AddScoped<ReceiveLetterHandler>();
-        if (configuration["SantaClaus:Intake:Transport"] == "ServiceBus")
+        var intakeTransport = configuration["SantaClaus:Intake:Transport"] ?? "EventHubs";
+        if (intakeTransport == "ServiceBus")
         {
             services.AddSingleton<ChildrenServiceBusHandler>();
             services.AddSingleton<ChildrenServiceBusReceiver>();
             services.AddSingleton<IChildrenIntakeStatus>(provider => provider.GetRequiredService<ChildrenServiceBusReceiver>());
             services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<ChildrenServiceBusReceiver>());
         }
-        else
+        else if (intakeTransport == "EventHubs")
         {
             services.AddSingleton<ChildrenLetterReceiver>();
             services.AddSingleton<IChildrenIntakeStatus>(provider => provider.GetRequiredService<ChildrenLetterReceiver>());
             services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<ChildrenLetterReceiver>());
+        }
+        else if (intakeTransport != "MufloneServiceBus")
+        {
+            throw new InvalidOperationException($"Unsupported SantaClaus intake transport '{intakeTransport}'.");
         }
 
         return services;
