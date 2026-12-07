@@ -210,13 +210,13 @@
 
     private sealed class LetterForm
     {
-        [Required(ErrorMessage = "Inserisci il nome fittizio.")]
-        [Display(Name = "Nome fittizio")]
+        [Required(ErrorMessage = "Inserisci il tuo nome.")]
+        [Display(Name = "Il tuo nome")]
         public string ChildName { get; set; } = string.Empty;
 
-        [Required(ErrorMessage = "Inserisci l'email sintetica.")]
+        [Required(ErrorMessage = "Inserisci la tua email.")]
         [EmailAddress(ErrorMessage = "Inserisci un indirizzo email valido.")]
-        [Display(Name = "Email sintetica")]
+        [Display(Name = "La tua email")]
         public string ChildEmail { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Scrivi il testo della letterina.")]
