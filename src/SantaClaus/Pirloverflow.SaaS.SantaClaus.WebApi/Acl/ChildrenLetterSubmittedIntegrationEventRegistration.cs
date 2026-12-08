@@ -9,14 +9,6 @@ public static class ChildrenLetterSubmittedIntegrationEventRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        if (!string.Equals(
-                configuration["SantaClaus:Intake:Transport"],
-                "MufloneServiceBus",
-                StringComparison.Ordinal))
-        {
-            return services;
-        }
-
         services.AddSingleton<ISerializer, ChildrenMufloneEventSerializer>();
         services.AddIntegrationEventHandler<ChildrenLetterSubmittedIntegrationEventHandler>();
 

@@ -19,7 +19,7 @@ public sealed class ServiceBusAnalyzedLetterPublisher(IEventBus eventBus, int ma
             throw new InvalidOperationException("The Service Bus body size limit must be positive.");
         }
 
-        var message = new ChildrenLetterSubmittedIntegrationEvent(
+        var message = new ChildrenLetterSubmitted(
             fact.MessageId, fact.SubmittedAtUtc, ChildrenCloudEvent.CreateRegistration(fact, wishes));
         var body = await new Serializer().SerializeAsync(message, cancellationToken);
         if (Encoding.UTF8.GetByteCount(body) > maxBodyBytes)

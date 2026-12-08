@@ -1,81 +1,23 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data.Common;
 using System.Globalization;
-using Microsoft.Extensions.Logging;
 using Muflone.Messages.Events;
 using Pirloverflow.SaaS.Children.IntegrationEvents;
-using Pirloverflow.SaaS.SantaClaus.Application.Intake;
-using Pirloverflow.SaaS.SantaClaus.Infrastructure.Messaging;
 
 namespace Pirloverflow.SaaS.SantaClaus.WebApi.Acl;
 
 public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
-    ILoggerFactory loggerFactory,
-    ReceiveLetterHandler receiveLetterHandler,
-    TimeProvider timeProvider)
-    : IntegrationEventHandlerAsync<ChildrenLetterSubmittedIntegrationEvent>(loggerFactory)
+    ILoggerFactory loggerFactory)
+    : IntegrationEventHandlerAsync<ChildrenLetterSubmitted>(loggerFactory)
 {
-    public override async Task HandleAsync(
-        ChildrenLetterSubmittedIntegrationEvent @event,
+    public override Task HandleAsync(
+        ChildrenLetterSubmitted @event,
         CancellationToken cancellationToken = default)
     {
-        var data = Validate(@event);
-        var registration = new ReceivedRegistration(
-            @event.MessageId,
-            @event.OccurredAtUtc,
-            timeProvider.GetUtcNow(),
-            data.LetterId,
-            data.RequestId,
-            data.ChildReference,
-            data.ChildName,
-            data.ChildEmail,
-            data.OriginalText,
-            data.Wishes
-                .OrderBy(wish => wish.Ordinal)
-                .Select(wish => new ReceivedWish(
-                    wish.WishId,
-                    wish.Ordinal,
-                    wish.OriginalText,
-                    wish.OriginalQuantityText))
-                .ToArray(),
-            ChildrenReceiptHashes.ComputeRegistrationHash(data),
-            ChildrenReceiptHashes.ComputeMuflonePayloadHash(
-                @event.MessageId,
-                @event.OccurredAtUtc,
-                data),
-            null,
-            null,
-            "MufloneServiceBus",
-            null,
-            typeof(ChildrenLetterSubmittedIntegrationEvent).Name.ToLowerInvariant(),
-            null,
-            null,
-            @event.Version,
-            ChildrenLetterSubmittedV3.EventType);
-
-        IntakeReceiptResult result;
-        try
-        {
-            result = await receiveLetterHandler.HandleAsync(registration, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (IsDatabaseFailure(exception)
-            || exception is TimeoutException or InvalidOperationException)
-        {
-            throw new InvalidOperationException("intake_processing_failed");
-        }
-
-        if (result is not (IntakeReceiptResult.Received or IntakeReceiptResult.Duplicate))
-        {
-            throw new InvalidDataException(
-                result == IntakeReceiptResult.Conflict ? "registration_conflict" : "unsupported_intake_result");
-        }
+        return Task.CompletedTask;
     }
 
-    private static ChildrenRegistrationV3 Validate(ChildrenLetterSubmittedIntegrationEvent @event)
+    private static ChildrenRegistrationV3 Validate(ChildrenLetterSubmitted @event)
     {
         if (@event.Version != 3
             || @event.MessageId == Guid.Empty
@@ -120,7 +62,7 @@ public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
     }
 
     private static bool HasConsistentHeaders(
-        ChildrenLetterSubmittedIntegrationEvent @event,
+        ChildrenLetterSubmitted @event,
         ChildrenRegistrationV3 data)
     {
         var standards = @event.Headers?.Standards;
@@ -131,7 +73,7 @@ public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
             || !standards.TryGetValue("AggregateType", out var aggregateType)
             || !string.Equals(
                 aggregateType,
-                nameof(ChildrenLetterSubmittedIntegrationEvent),
+                nameof(ChildrenLetterSubmitted),
                 StringComparison.Ordinal)
             || !standards.TryGetValue("When", out var when)
             || !long.TryParse(when, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks))

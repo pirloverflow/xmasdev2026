@@ -3,6 +3,7 @@ using Muflone.Persistence;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Pirloverflow.SaaS.Children.IntegrationEvents;
+using Pirloverflow.SaaS.Children.MufloneIntegrationEvents;
 
 namespace Pirloverflow.SaaS.SantaClaus.WebApi.Acl;
 

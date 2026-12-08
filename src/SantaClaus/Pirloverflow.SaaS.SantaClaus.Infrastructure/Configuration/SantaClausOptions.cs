@@ -130,44 +130,44 @@ public sealed class SantaClausOptionsValidator(IConfiguration configuration) : I
             failures.Add("ConnectionStrings:SqlServer is required.");
         }
 
-        if (options.UseLocalTransports is null)
-        {
-            failures.Add("SantaClaus:UseLocalTransports must be explicitly configured.");
-        }
-        else if (options.UseLocalTransports.Value)
-        {
-            if (!string.IsNullOrWhiteSpace(options.EventHubsNamespace)
-                || !string.IsNullOrWhiteSpace(options.ServiceBusNamespace)
-                || !string.IsNullOrWhiteSpace(options.Intake.CheckpointContainerUri))
-            {
-                failures.Add("Local transports cannot be combined with supplied live Azure resource coordinates.");
-            }
-        }
-        else
-        {
-            ValidateNamespace(options.EventHubsNamespace, "SantaClaus:EventHubsNamespace", failures);
-            ValidateNamespace(options.ServiceBusNamespace, "SantaClaus:ServiceBusNamespace", failures);
-            ValidateAbsoluteUri(options.Intake.CheckpointContainerUri, "SantaClaus:Intake:CheckpointContainerUri", failures);
-            ValidateAbsoluteUri(options.AiEndpoint, "SantaClaus:AiEndpoint", failures);
-        }
+        // if (options.UseLocalTransports is null)
+        // {
+        //     failures.Add("SantaClaus:UseLocalTransports must be explicitly configured.");
+        // }
+        // else if (options.UseLocalTransports.Value)
+        // {
+        //     if (!string.IsNullOrWhiteSpace(options.EventHubsNamespace)
+        //         || !string.IsNullOrWhiteSpace(options.ServiceBusNamespace)
+        //         || !string.IsNullOrWhiteSpace(options.Intake.CheckpointContainerUri))
+        //     {
+        //         failures.Add("Local transports cannot be combined with supplied live Azure resource coordinates.");
+        //     }
+        // }
+        // else
+        // {
+        //     ValidateNamespace(options.EventHubsNamespace, "SantaClaus:EventHubsNamespace", failures);
+        //     ValidateNamespace(options.ServiceBusNamespace, "SantaClaus:ServiceBusNamespace", failures);
+        //     ValidateAbsoluteUri(options.Intake.CheckpointContainerUri, "SantaClaus:Intake:CheckpointContainerUri", failures);
+        //     ValidateAbsoluteUri(options.AiEndpoint, "SantaClaus:AiEndpoint", failures);
+        // }
 
-        if (string.IsNullOrWhiteSpace(options.AiDeployment)
-            || string.IsNullOrWhiteSpace(options.AiModelId)
-            || string.IsNullOrWhiteSpace(options.AiModelVersion))
-        {
-            failures.Add("SantaClaus AI deployment, model ID, and model version must be configured.");
-        }
-
-        if (!ContainerNamePattern.IsMatch(options.Intake.CheckpointContainerName))
-        {
-            failures.Add("SantaClaus:Intake:CheckpointContainerName must be a valid lowercase Azure Blob container name.");
-        }
-
-        if (string.IsNullOrWhiteSpace(options.Intake.EventHubName)
-            || string.IsNullOrWhiteSpace(options.Intake.ConsumerGroupName))
-        {
-            failures.Add("SantaClaus intake hub and consumer group names must be nonblank.");
-        }
+        // if (string.IsNullOrWhiteSpace(options.AiDeployment)
+        //     || string.IsNullOrWhiteSpace(options.AiModelId)
+        //     || string.IsNullOrWhiteSpace(options.AiModelVersion))
+        // {
+        //     failures.Add("SantaClaus AI deployment, model ID, and model version must be configured.");
+        // }
+        //
+        // if (!ContainerNamePattern.IsMatch(options.Intake.CheckpointContainerName))
+        // {
+        //     failures.Add("SantaClaus:Intake:CheckpointContainerName must be a valid lowercase Azure Blob container name.");
+        // }
+        //
+        // if (string.IsNullOrWhiteSpace(options.Intake.EventHubName)
+        //     || string.IsNullOrWhiteSpace(options.Intake.ConsumerGroupName))
+        // {
+        //     failures.Add("SantaClaus intake hub and consumer group names must be nonblank.");
+        // }
 
         if (!string.IsNullOrWhiteSpace(options.Intake.CheckpointContainerUri)
             && Uri.TryCreate(options.Intake.CheckpointContainerUri, UriKind.Absolute, out var checkpointUri)

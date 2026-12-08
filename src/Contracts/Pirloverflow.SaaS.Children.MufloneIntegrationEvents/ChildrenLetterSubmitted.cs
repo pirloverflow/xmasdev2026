@@ -1,12 +1,12 @@
-using Muflone.Core;
-using Muflone.CustomTypes;
+﻿using Muflone.CustomTypes;
 using Muflone.Messages.Events;
+using Pirloverflow.SaaS.Children.MufloneIntegrationEvents;
 
 namespace Pirloverflow.SaaS.Children.IntegrationEvents;
 
-public sealed class ChildrenLetterSubmittedIntegrationEvent : IntegrationEvent
+public sealed class ChildrenLetterSubmitted : IntegrationEvent
 {
-    public ChildrenLetterSubmittedIntegrationEvent(
+    public ChildrenLetterSubmitted(
         Guid messageId,
         DateTimeOffset occurredAtUtc,
         ChildrenRegistrationV3 data)
@@ -22,5 +22,3 @@ public sealed class ChildrenLetterSubmittedIntegrationEvent : IntegrationEvent
     public DateTimeOffset OccurredAtUtc { get; }
     public ChildrenRegistrationV3 Data { get; }
 }
-
-public sealed class ChildrenLetterIntegrationId(string value) : DomainId(value);

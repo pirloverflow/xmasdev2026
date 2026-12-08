@@ -62,10 +62,10 @@ public sealed class ChildrenCloudEventTests
 
         var message = Assert.IsType<ServiceBusMessage>(sender.Message);
         Assert.Equal(fact.MessageId.ToString("D"), message.MessageId);
-        Assert.Equal(typeof(ChildrenLetterSubmittedIntegrationEvent), factory.MessageType);
-        Assert.NotNull(typeof(IntegrationEventHandlerAsync<>).MakeGenericType(typeof(ChildrenLetterSubmittedIntegrationEvent)));
-        Assert.Equal(typeof(ChildrenLetterSubmittedIntegrationEvent).FullName, message.ApplicationProperties["EventName"]);
-        var received = await new Serializer().DeserializeAsync<ChildrenLetterSubmittedIntegrationEvent>(
+        Assert.Equal(typeof(ChildrenLetterSubmitted), factory.MessageType);
+        Assert.NotNull(typeof(IntegrationEventHandlerAsync<>).MakeGenericType(typeof(ChildrenLetterSubmitted)));
+        Assert.Equal(typeof(ChildrenLetterSubmitted).FullName, message.ApplicationProperties["EventName"]);
+        var received = await new Serializer().DeserializeAsync<ChildrenLetterSubmitted>(
             message.Body.ToString());
         Assert.NotNull(received);
         Assert.Equal(fact.MessageId, received.MessageId);
@@ -87,10 +87,10 @@ public sealed class ChildrenCloudEventTests
             new AzureServiceBusConfiguration("unused", "", "children"));
         var fact = new LetterRegistered(Guid.NewGuid(), Guid.NewGuid(), new LetterId(Guid.NewGuid().ToString("D")),
             "Ada", "ada@example.test", "un libro", DateTimeOffset.UtcNow, 1);
-        var message = new ChildrenLetterSubmittedIntegrationEvent(fact.MessageId, fact.SubmittedAtUtc,
+        var message = new ChildrenLetterSubmitted(fact.MessageId, fact.SubmittedAtUtc,
             ChildrenCloudEvent.CreateRegistration(fact, [new AnalyzedWish("un libro", "un")]));
 
-        Assert.Equal(nameof(ChildrenLetterSubmittedIntegrationEvent), factory.Create(message).EntityPath);
+        Assert.Equal(nameof(ChildrenLetterSubmitted), factory.Create(message).EntityPath);
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class ChildrenCloudEventTests
     {
         public ServiceBusMessage? Message { get; private set; }
         public override string FullyQualifiedNamespace => "example.servicebus.windows.net";
-        public override string EntityPath => nameof(ChildrenLetterSubmittedIntegrationEvent);
+        public override string EntityPath => nameof(ChildrenLetterSubmitted);
 
         public override Task SendMessageAsync(ServiceBusMessage message, CancellationToken cancellationToken = default)
         {
