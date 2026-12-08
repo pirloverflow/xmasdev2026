@@ -623,7 +623,7 @@
           "Microsoft.EntityFrameworkCore.SqlServer": "[11.0.0, )",
           "Microsoft.Extensions.Options.ConfigurationExtensions": "[11.0.0, )",
           "Muflone": "[10.2.2, )",
-          "Muflone.Persistence.Sql": "[10.4.2, )",
+          "Muflone.Persistence.Sql": "[10.4.3, )",
           "Muflone.Transport.Azure": "[10.0.0, )",
           "Pirloverflow.SaaS.Children.Application": "[1.0.0, )",
           "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )",
@@ -768,9 +768,9 @@
       },
       "Muflone.Persistence.Sql": {
         "type": "CentralTransitive",
-        "requested": "[10.4.0, )",
-        "resolved": "10.4.2",
-        "contentHash": "P+sBYpb0Da/ZBpQSctO3v8ZzpQRbGsJJR9cENzfQtBq+QvKX3T9uTXxc/Sb7SRrNTGO+1w69w2vtG1IYvwTR2w==",
+        "requested": "[10.4.2, )",
+        "resolved": "10.4.3",
+        "contentHash": "QS0NnN/ql3qk518gTL4dshajI58yS+YZU1YHAi1BXX58Z8nDnOjGHw/Bj5+yQc87aKKJdsE6kYCFhk6gjdncGg==",
         "dependencies": {
           "Azure.Messaging.EventHubs": "5.12.2",
           "Azure.Messaging.EventHubs.Processor": "5.12.2",
