@@ -14,6 +14,7 @@ public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
         ChildrenLetterSubmitted @event,
         CancellationToken cancellationToken = default)
     {
+        Console.WriteLine($"EventId: {@event.MessageId} - AggregateId: {@event.AggregateId.Value}");
         return Task.CompletedTask;
     }
 
