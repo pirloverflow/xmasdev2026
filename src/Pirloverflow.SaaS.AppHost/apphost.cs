@@ -67,7 +67,8 @@ builder.AddCSharpApp(
 var santaClausWebApi = builder.AddCSharpApp(
         "santaclaus-webapi",
         @"..\SantaClaus\Pirloverflow.SaaS.SantaClaus.WebApi\Pirloverflow.SaaS.SantaClaus.WebApi.csproj")
-    .WithEnvironment("ConnectionStrings__SqlServer", runtimeSqlConnection);
+    .WithEnvironment("ConnectionStrings__SqlServer", runtimeSqlConnection)
+    .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "false");
 
 if (string.Equals(builder.Configuration["SantaClaus:Intake:Transport"], "MufloneServiceBus", StringComparison.Ordinal))
 {
