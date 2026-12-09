@@ -8,20 +8,21 @@ using Pirloverflow.SaaS.Children.IntegrationEvents;
 namespace Pirloverflow.SaaS.SantaClaus.WebApi.Acl;
 
 public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
+    IConfiguration configuration,
     ILoggerFactory loggerFactory)
     : IntegrationEventHandlerAsync<ChildrenLetterSubmitted>(loggerFactory)
 {
     // Hard-coded email settings. Move these to configuration/secrets later.
-    private const string SmtpHost = "localhost";
-    private const int SmtpPort = 587;
-    private const bool SmtpUseStartTls = true;
-    private const string SmtpUser = "santaclaus@pirloverflow.local";
-    private const string SmtpPassword = "change-me";
+    private readonly string _smtpHost = configuration["MailKit:SmtpHost"]!;
+    private readonly int _smtpPort = 587;
+    private readonly bool _smtpUseStartTls = true;
+    private readonly string _smtpUser = configuration["MailKit:SmtpUser"]!;
+    private readonly string _smtpPassword = configuration["MailKit:SmtpPassword"]!;
 
-    private const string SenderName = "Santa Claus";
-    private const string SenderAddress = "santaclaus@pirloverflow.local";
-    private const string ReceiverName = "Santa's Workshop";
-    private const string ReceiverAddress = "workshop@pirloverflow.local";
+    private readonly string _senderName = "Santa Claus";
+    private readonly string _senderAddress = configuration["MailKit:SenderAddress"]!;
+    private readonly string _receiverName = "Santa's Workshop";
+    private readonly string _receiverAddress = configuration["MailKit:ReceiverAddress"]!;
 
     public override async Task HandleAsync(
         ChildrenLetterSubmitted @event,
@@ -30,8 +31,8 @@ public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
         Console.WriteLine($"EventId: {@event.MessageId} - AggregateId: {@event.AggregateId.Value}");
 
         var message = new MimeMessage();
-        message.From.Add(new MailboxAddress(SenderName, SenderAddress));
-        message.To.Add(new MailboxAddress(ReceiverName, ReceiverAddress));
+        message.From.Add(new MailboxAddress(_senderName, _senderAddress));
+        message.To.Add(new MailboxAddress(_receiverName, _receiverAddress));
         message.Subject = $"New letter from {@event.Data.ChildName}";
 
         var wishes = @event.Data.Wishes.Count == 0
@@ -47,13 +48,13 @@ public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
                 $"Wishes:{Environment.NewLine}{wishes}"
         };
 
-        using var client = new SmtpClient();
+        await using var client = new SmtpClient();
         await client.ConnectAsync(
-            SmtpHost,
-            SmtpPort,
-            SmtpUseStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto,
+            _smtpHost,
+            _smtpPort,
+            _smtpUseStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto,
             cancellationToken);
-        await client.AuthenticateAsync(SmtpUser, SmtpPassword, cancellationToken);
+        await client.AuthenticateAsync(_smtpUser, _smtpPassword, cancellationToken);
         await client.SendAsync(new SendRequest(message), cancellationToken);
         await client.DisconnectAsync(true, cancellationToken);
     }

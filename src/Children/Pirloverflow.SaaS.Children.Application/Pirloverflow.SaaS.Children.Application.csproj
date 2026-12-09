@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Contracts\Pirloverflow.SaaS.Children.MufloneIntegrationEvents\Pirloverflow.SaaS.Children.MufloneIntegrationEvents.csproj" />
     <ProjectReference Include="..\Pirloverflow.SaaS.Children.Domain\Pirloverflow.SaaS.Children.Domain.csproj" />
     <ProjectReference Include="..\Pirloverflow.SaaS.Children.Contracts\Pirloverflow.SaaS.Children.Contracts.csproj" />
   </ItemGroup>

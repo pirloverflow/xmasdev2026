@@ -44,6 +44,7 @@ public static class InfrastructureHelper
         services.AddSingleton(eventHubParameters);
         services.AddSingleton<ILetterEventSizeValidator, LetterEventSizeValidator>();
         services.AddDomainEventHandler<LetterRegisteredAnalysisHandler>();
+        services.AddDomainEventHandler<LetterRegisteredForIntegrationEventHandler>();
         services.AddScoped<ILetterWishAnalyzer>(_ =>
         {
             var settings = configuration.GetSection("Children:Analysis");

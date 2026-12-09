@@ -420,7 +420,8 @@
         "type": "Project",
         "dependencies": {
           "Pirloverflow.SaaS.Children.Contracts": "[1.0.0, )",
-          "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )"
+          "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )",
+          "Pirloverflow.SaaS.Children.MufloneIntegrationEvents": "[1.0.0, )"
         }
       },
       "pirloverflow.saas.children.contracts": {

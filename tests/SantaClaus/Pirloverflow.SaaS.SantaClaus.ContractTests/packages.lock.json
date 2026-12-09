@@ -97,14 +97,6 @@
           "Json.More.Net": "3.1.0"
         }
       },
-      "MailKit": {
-        "type": "Transitive",
-        "resolved": "5.0.0",
-        "contentHash": "PG6hnsklTzd/iK9A6j03OxDOas9mh8zOBkbPzcsLmFOODE8Hw3HTy7HAKiJvVHXNpKc3/KMVG/4QvOAKCBbGhA==",
-        "dependencies": {
-          "MimeKit.Core": "5.0.0"
-        }
-      },
       "Microsoft.Agents.AI": {
         "type": "Transitive",
         "resolved": "1.28.0",
@@ -766,7 +758,8 @@
         "type": "Project",
         "dependencies": {
           "Pirloverflow.SaaS.Children.Contracts": "[1.0.0, )",
-          "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )"
+          "Pirloverflow.SaaS.Children.Domain": "[1.0.0, )",
+          "Pirloverflow.SaaS.Children.MufloneIntegrationEvents": "[1.0.0, )"
         }
       },
       "pirloverflow.saas.children.contracts": {
@@ -930,6 +923,15 @@
           "Apache.Arrow": "22.1.0",
           "Azure.Core": "1.60.0",
           "Azure.Storage.Common": "12.29.0"
+        }
+      },
+      "MailKit": {
+        "type": "CentralTransitive",
+        "requested": "[5.0.0, )",
+        "resolved": "5.0.0",
+        "contentHash": "PG6hnsklTzd/iK9A6j03OxDOas9mh8zOBkbPzcsLmFOODE8Hw3HTy7HAKiJvVHXNpKc3/KMVG/4QvOAKCBbGhA==",
+        "dependencies": {
+          "MimeKit.Core": "5.0.0"
         }
       },
       "Microsoft.Agents.AI.OpenAI": {
