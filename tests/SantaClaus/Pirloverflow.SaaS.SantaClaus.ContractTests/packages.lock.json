@@ -97,6 +97,14 @@
           "Json.More.Net": "3.1.0"
         }
       },
+      "MailKit": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "PG6hnsklTzd/iK9A6j03OxDOas9mh8zOBkbPzcsLmFOODE8Hw3HTy7HAKiJvVHXNpKc3/KMVG/4QvOAKCBbGhA==",
+        "dependencies": {
+          "MimeKit.Core": "5.0.0"
+        }
+      },
       "Microsoft.Agents.AI": {
         "type": "Transitive",
         "resolved": "1.28.0",
@@ -590,6 +598,11 @@
           "Microsoft.TestPlatform.ObjectModel": "18.11.1"
         }
       },
+      "MimeKit.Core": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "0RLaVyex/BjUGqiw9xtGwzyCMaBcsu33Rth61bDCeVeQaaQK7tjcy4TA+nHKTqwUdp4OGd+gnhuq2fuR+c20qA=="
+      },
       "NewId": {
         "type": "Transitive",
         "resolved": "4.0.1",
@@ -833,6 +846,7 @@
       "pirloverflow.saas.santaclaus.webapi": {
         "type": "Project",
         "dependencies": {
+          "MailKit": "[5.0.0, )",
           "Microsoft.AspNetCore.Authentication.JwtBearer": "[11.0.0, )",
           "Muflone": "[10.2.2, )",
           "Newtonsoft.Json": "[13.0.4, )",
@@ -1012,7 +1026,7 @@
       },
       "Muflone.Persistence.Sql": {
         "type": "CentralTransitive",
-        "requested": "[10.4.2, )",
+        "requested": "[10.4.3, )",
         "resolved": "10.4.3",
         "contentHash": "QS0NnN/ql3qk518gTL4dshajI58yS+YZU1YHAi1BXX58Z8nDnOjGHw/Bj5+yQc87aKKJdsE6kYCFhk6gjdncGg==",
         "dependencies": {

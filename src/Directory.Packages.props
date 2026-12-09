@@ -3,6 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="MailKit" Version="5.0.0" />
     <PackageVersion Include="Muflone" Version="10.2.2" />
     <PackageVersion Include="Muflone.Persistence.Sql" Version="10.4.3" />
     <PackageVersion Include="Muflone.Transport.Azure" Version="10.0.0" />
