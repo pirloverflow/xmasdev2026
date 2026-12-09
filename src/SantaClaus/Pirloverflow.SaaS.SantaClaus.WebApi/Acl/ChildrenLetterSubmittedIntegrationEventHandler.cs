@@ -42,10 +42,12 @@ public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
         message.Body = new TextPart("plain")
         {
             Text =
-                $"A new letter has been submitted.{Environment.NewLine}{Environment.NewLine}" +
-                $"Child: {@event.Data.ChildName} ({@event.Data.ChildEmail}){Environment.NewLine}" +
-                $"Letter: {@event.Data.OriginalText}{Environment.NewLine}{Environment.NewLine}" +
-                $"Wishes:{Environment.NewLine}{wishes}"
+                $"Ciao {@event.Data.ChildName} {Environment.NewLine}" +
+                $"Sono lieto di confermarti che i tuoi desideri: {Environment.NewLine}" +
+                $"Wishes:{Environment.NewLine}{wishes}" + 
+                $"{Environment.NewLine}" +
+                $"sono stati confermati  {Environment.NewLine}" + 
+                $"Santa Claus"
         };
 
         await using var client = new SmtpClient();
