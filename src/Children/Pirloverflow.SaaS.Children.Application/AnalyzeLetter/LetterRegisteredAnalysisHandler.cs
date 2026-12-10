@@ -26,10 +26,8 @@ public sealed class LetterRegisteredAnalysisHandler(
     {
         cancellationToken.ThrowIfCancellationRequested();
         
-        // ArgumentNullException.ThrowIfNull(fact);
+        ArgumentNullException.ThrowIfNull(fact);
         var wishes = await analyzer.AnalyzeAsync(fact.OriginalText, cancellationToken);
-        // if (!WishEvidenceValidator.IsValid(fact.OriginalText, wishes))
-        //     throw new InvalidWishEvidenceException();
 
         if (wishes.Count == 0)
         {
