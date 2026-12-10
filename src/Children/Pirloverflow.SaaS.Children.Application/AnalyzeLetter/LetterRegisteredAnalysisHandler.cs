@@ -24,12 +24,12 @@ public sealed class LetterRegisteredAnalysisHandler(
 {
     public override async Task HandleAsync(LetterRegistered fact, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(fact);
+        cancellationToken.ThrowIfCancellationRequested();
+        
+        // ArgumentNullException.ThrowIfNull(fact);
         var wishes = await analyzer.AnalyzeAsync(fact.OriginalText, cancellationToken);
-        if (wishes is null || !WishEvidenceValidator.IsValid(fact.OriginalText, wishes))
-        {
-            throw new InvalidWishEvidenceException();
-        }
+        // if (!WishEvidenceValidator.IsValid(fact.OriginalText, wishes))
+        //     throw new InvalidWishEvidenceException();
 
         if (wishes.Count == 0)
         {

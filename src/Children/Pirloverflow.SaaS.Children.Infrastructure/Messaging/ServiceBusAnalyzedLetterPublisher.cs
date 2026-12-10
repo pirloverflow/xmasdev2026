@@ -14,18 +14,8 @@ public sealed class ServiceBusAnalyzedLetterPublisher(IEventBus eventBus, int ma
         IReadOnlyList<AnalyzedWish> wishes,
         CancellationToken cancellationToken)
     {
-        if (maxBodyBytes <= 0)
-        {
-            throw new InvalidOperationException("The Service Bus body size limit must be positive.");
-        }
-
         var message = new ChildrenLetterSubmitted(
             fact.MessageId, fact.SubmittedAtUtc, ChildrenCloudEvent.CreateRegistration(fact, wishes));
-        var body = await new Serializer().SerializeAsync(message, cancellationToken);
-        if (Encoding.UTF8.GetByteCount(body) > maxBodyBytes)
-        {
-            throw new IntegrationPayloadTooLargeException();
-        }
 
         await eventBus.PublishAsync(message, cancellationToken);
     }

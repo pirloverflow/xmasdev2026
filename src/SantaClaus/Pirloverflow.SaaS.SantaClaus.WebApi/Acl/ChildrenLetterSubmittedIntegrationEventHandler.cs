@@ -33,7 +33,7 @@ public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(_senderName, _senderAddress));
         message.To.Add(new MailboxAddress(_receiverName, _receiverAddress));
-        message.Subject = $"New letter from {@event.Data.ChildName}";
+        message.Subject = $"New letter from SantaCloud for {@event.Data.ChildName}";
 
         var wishes = @event.Data.Wishes.Count == 0
             ? "(no wishes listed)"
@@ -44,9 +44,11 @@ public sealed class ChildrenLetterSubmittedIntegrationEventHandler(
             Text =
                 $"Ciao {@event.Data.ChildName} {Environment.NewLine}" +
                 $"Sono lieto di confermarti che i tuoi desideri: {Environment.NewLine}" +
-                $"Wishes:{Environment.NewLine}{wishes}" + 
+                $"{Environment.NewLine}{wishes}" + 
                 $"{Environment.NewLine}" +
-                $"sono stati confermati  {Environment.NewLine}" + 
+                $"sono stati confermati. {Environment.NewLine}" + 
+                $"I miei Elfi li stanno caricando sulla slitta. {Environment.NewLine}" +
+                $"{Environment.NewLine}" + 
                 $"Santa Claus"
         };
 

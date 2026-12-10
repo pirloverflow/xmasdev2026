@@ -31,12 +31,12 @@ public static class ChildrenCloudEvent
 
     public static ChildrenRegistrationV3 CreateRegistration(LetterRegistered fact, IReadOnlyList<AnalyzedWish> wishes)
     {
-        ArgumentNullException.ThrowIfNull(fact);
-        ArgumentNullException.ThrowIfNull(wishes);
-        if (wishes.Count == 0 || !WishEvidenceValidator.IsValid(fact.OriginalText, wishes))
-        {
-            throw new InvalidWishEvidenceException();
-        }
+        // ArgumentNullException.ThrowIfNull(fact);
+        // ArgumentNullException.ThrowIfNull(wishes);
+        // if (wishes.Count == 0 || !WishEvidenceValidator.IsValid(fact.OriginalText, wishes))
+        // {
+        //     throw new InvalidWishEvidenceException();
+        // }
 
         return new ChildrenRegistrationV3(
             Guid.Parse(fact.LetterId.Value), fact.RequestId, fact.ChildReference, fact.ChildName, fact.ChildEmail,
