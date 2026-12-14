@@ -1,0 +1,5 @@
+{
+   "Endpoint": "https://<name>.services.ai.azure.com/",
+   "Deployment": "<deployment name>",
+   "ApiKey": "<api key>"
+ }

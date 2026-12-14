@@ -1,0 +1,18 @@
+{
+  "Muflone": {
+    "SqlStore": {
+      "ConnectionString": "<SQL Server with CES connection string>",
+      "SnapshotSize": 1000
+    },
+    "EventHub": {
+      "EventHubConnectionString": "<CES Event Hub connection string>",
+      "EventHubName": "<Event Hub name>",
+      "EventHubConsumerGroup": "<Event Hub consumer group>",
+      "BlobStorageConnectionString": "<Blob storage connection string>",
+      "BlobStorageContainerName": "<Container name>"
+    },
+    "ServiceBus": {
+       "ConnectionString": "<Azure service bus connection string>"
+     }
+  }
+}

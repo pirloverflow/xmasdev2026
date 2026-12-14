@@ -7,6 +7,84 @@ In questa sessione racconteremo come il team ha progettato SaaS (Santa as a Serv
 Il tutto partendo in locale usando Aspire, che ci consente di modellare, osservare e validare l’intero ecosistema prima del deploy nel cloud.
 Una storia natalizia, certo, ma soprattutto un caso concreto di integrazione, orchestrazione e architettura cloud-native su Azure per salvare il Natale… e la reputazione degli elfi.
 
+## Avvio in locale
+
+L'AppHost Aspire avvia localmente i servizi Web e WebApi e ne mostra stato,
+log ed endpoint nella dashboard. Non avvia container per SQL Server, Event
+Hubs o Blob Storage: queste dipendenze devono essere già disponibili e
+configurate. Per il flusso Children completo si usano risorse Azure dedicate,
+come descritto nel quickstart qui sotto.
+
+### Prerequisiti
+
+- Windows con PowerShell 7.
+- .NET SDK **11.0.100**, richiesto da `global.json`.
+- Aspire CLI.
+- SQL Server 2025 e risorse Event Hubs e Blob Storage raggiungibili, con
+  connessioni e autorizzazioni configurate per l'ambiente di sviluppo.
+- Azure Service Bus, se abiliti il relativo trasporto Muflone.
+- Certificato HTTPS di sviluppo attendibile, se richiesto dal browser:
+  `dotnet dev-certs https --trust`.
+
+Installa Aspire CLI se non è già presente:
+
+```powershell
+dotnet tool install --global Aspire.Cli
+```
+
+### Configurazione dei secrets dell'AppHost
+
+Gli script salvano la configurazione nei secrets locali dell'AppHost. Dalla
+root del repository, puoi lasciare che chiedano i valori interattivamente:
+
+```powershell
+.\src\Pirloverflow.SaaS.AppHost\Set-MufloneSecrets.ps1
+.\src\Pirloverflow.SaaS.AppHost\Set-FoundrySecrets.ps1
+```
+In alternativa, puoi passare i file JSON di configurazione:
+
+```powershell
+.\src\Pirloverflow.SaaS.AppHost\Set-MufloneSecrets.ps1 -MufloneConfigPath .\muflone.json
+.\src\Pirloverflow.SaaS.AppHost\Set-FoundrySecrets.ps1 -FoundryConfigPath .\foundry.json
+```
+
+I JSON di esempio contengono segnaposto: sostituiscili solo in copie locali
+con i valori del tuo ambiente e non versionare file che contengono credenziali.
+Senza un file JSON, `Set-MufloneSecrets.ps1` chiede anche la connection string
+di Service Bus e abilita quel trasporto. Gli script avvisano che i secrets
+locali non sono cifrati.
+
+Se preferisci configurare direttamente l'ambiente locale dell'AppHost, i nomi
+delle variabili equivalenti sono:
+
+| Variabile | Valore |
+|-----------|--------|
+| `ConnectionStrings__SqlServer` | Connection string SQL |
+| `ConnectionStrings__ChildrenDomainEventHub` | Connection string Event Hubs |
+| `ConnectionStrings__ChildrenDomainCheckpointBlob` | Connection string Blob Storage |
+| `ConnectionStrings__ChildrenMufloneServiceBus` | Connection string Service Bus, se il trasporto è abilitato |
+| `Muflone__ServiceBus__Enabled` | `true` per abilitare il trasporto Service Bus |
+| `Parameters__mufloneSnapshotSize` | Dimensione snapshot Muflone |
+| `Parameters__mufloneEventHubName` | Nome dell'Event Hub |
+| `Parameters__mufloneEventHubConsumerGroup` | Consumer group |
+| `Parameters__mufloneBlobContainerName` | Container Blob per checkpoint |
+| `Children__Analysis__Endpoint`, `Children__Analysis__Deployment`, `Children__Analysis__ApiKey` | Configurazione Foundry facoltativa |
+
+Non inserire credenziali o chiavi nei file versionati.
+
+### Avvio
+
+Dalla root del repository:
+
+```powershell
+dotnet tool restore
+dotnet restore .\Pirloverflow.SaaS.slnx
+aspire run --apphost .\src\Pirloverflow.SaaS.AppHost\apphost.cs
+```
+
+Apri la dashboard Aspire e usa gli endpoint mostrati per raggiungere i servizi.
+Per arrestare l'esecuzione in primo piano, premi `Ctrl+C`.
+
 ## Children: invio delle letterine
 
 La dimostrazione di invio usa Azure SQL Database ed Event Hubs Standard
